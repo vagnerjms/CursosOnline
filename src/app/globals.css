@@ -30,23 +30,29 @@
   --font-sans: var(--font-jakarta), system-ui, -apple-system, sans-serif;
 }
 
-html {
-  scroll-behavior: smooth;
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: var(--bg-ivory);
+    color: var(--ink-body);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-serif);
+    color: var(--ink-oxford);
+    letter-spacing: -0.015em;
+  }
 }
 
-body {
-  background-color: var(--bg-ivory);
-  color: var(--ink-body);
-  font-family: var(--font-sans);
-  -webkit-font-smoothing: antialiased;
-}
-
-h1,
-h2,
-h3,
 .font-editorial {
   font-family: var(--font-serif);
-  color: var(--ink-oxford);
   letter-spacing: -0.015em;
 }
 
