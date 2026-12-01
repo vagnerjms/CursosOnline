@@ -1,0 +1,92 @@
+@import "tailwindcss";
+
+:root {
+  --bg-ivory: #f8f7f4;
+  --bg-paper: #ffffff;
+  --bg-stone: #f1eee7;
+  --ink-oxford: #0f1e36;
+  --ink-navy: #1b3154;
+  --ink-body: #2d3748;
+  --ink-muted: #5a6577;
+  --accent-gold: #b08942;
+  --accent-gold-dark: #8e6c2f;
+  --accent-gold-soft: #f5efe2;
+  --border-warm: #e4dfd4;
+  --border-strong: #cfc7b8;
+  --emerald-inst: #166534;
+}
+
+@theme inline {
+  --color-ivory: var(--bg-ivory);
+  --color-paper: var(--bg-paper);
+  --color-stone-warm: var(--bg-stone);
+  --color-oxford: var(--ink-oxford);
+  --color-navy: var(--ink-navy);
+  --color-gold: var(--accent-gold);
+  --color-gold-dark: var(--accent-gold-dark);
+  --color-gold-soft: var(--accent-gold-soft);
+  --color-border-warm: var(--border-warm);
+  --font-serif: var(--font-newsreader), Georgia, Cambria, "Times New Roman", serif;
+  --font-sans: var(--font-jakarta), system-ui, -apple-system, sans-serif;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background-color: var(--bg-ivory);
+  color: var(--ink-body);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+.font-editorial {
+  font-family: var(--font-serif);
+  color: var(--ink-oxford);
+  letter-spacing: -0.015em;
+}
+
+/* Superfície de papel sutil para cards institucionais */
+.academic-card {
+  background-color: var(--bg-paper);
+  border: 1px solid var(--border-warm);
+  box-shadow: 0 1px 2px rgba(15, 30, 54, 0.04), 0 8px 24px -16px rgba(15, 30, 54, 0.12);
+}
+
+.academic-card-hover {
+  transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease;
+}
+
+.academic-card-hover:hover {
+  transform: translateY(-2px);
+  border-color: var(--border-strong);
+  box-shadow: 0 6px 24px -10px rgba(15, 30, 54, 0.16);
+}
+
+/* Regras de impressão para certificado digital */
+@media print {
+  @page {
+    size: A4 landscape;
+    margin: 10mm;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  body {
+    background: #ffffff !important;
+  }
+
+  .certificate-sheet {
+    box-shadow: none !important;
+    border-width: 2px !important;
+    margin: 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+  }
+}

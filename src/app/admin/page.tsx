@@ -1,0 +1,237 @@
+import type { Metadata } from "next";
+import { prisma } from "@/lib/db";
+import { requireRole } from "@/lib/auth/session";
+import { getPlatformSettings } from "@/lib/services/order";
+import { AdminDashboardClient } from "@/components/admin/AdminDashboardClient";
+
+export const metadata: Metadata = {
+  title: "Painel Administrativo",
+};
+
+export const dynamic = "force-dynamic";
+
+export default async function AdminDashboardPage() {
+  const user = await requireRole("ADMIN");
+
+  const [
+    settings,
+    courses,
+    affiliations,
+    coupons,
+    orders,
+    platformLedger,
+    emailLogs,
+    enrollmentsCount,
+    instructors,
+  ] = await Promise.all([
+    getPlatformSettings(),
+    prisma.course.findMany({
+      include: {
+        instructor: { include: { user: { select: { name: true, email: true } } } },
+        reviewLogs: { orderBy: { createdAt: "desc" }, take: 3 },
+        _count: {
+          select: {
+            modules: true,
+            orders: { where: { status: "PAID" } },
+            enrollments: { where: { status: { in: ["ACTIVE", "COMPLETED"] } } },
+          },
+        },
+        orders: {
+          where: { status: "PAID" },
+          select: { netAmountCents: true },
+        },
+      },
+      orderBy: [{ createdAt: "desc" }],
+    }),
+    prisma.affiliation.findMany({
+      include: {
+        course: { select: { title: true } },
+        affiliate: { include: { user: { select: { name: true, email: true } } } },
+        _count: { select: { clicks: true, orders: { where: { status: "PAID" } } } },
+      },
+      orderBy: { createdAt: "desc" },
+    }),
+    prisma.coupon.findMany({
+      include: { course: { select: { title: true } } },
+      orderBy: { createdAt: "desc" },
+    }),
+    prisma.order.findMany({
+      include: {
+        student: { select: { name: true, email: true } },
+        course: { select: { title: true } },
+        affiliation: { select: { trackingCode: true } },
+        ledgerEntries: true,
+      },
+      orderBy: { createdAt: "desc" },
+      take: 40,
+    }),
+    prisma.splitLedgerEntry.findMany({
+      where: { recipientRole: "PLATFORM" },
+      orderBy: { createdAt: "desc" },
+    }),
+    prisma.emailLog.findMany({
+      orderBy: { createdAt: "desc" },
+      take: 30,
+    }),
+    prisma.enrollment.count({
+      where: { status: { in: ["ACTIVE", "COMPLETED"] } },
+    }),
+    prisma.instructorProfile.findMany({
+      include: {
+        user: { select: { id: true, name: true } },
+        courses: {
+          include: {
+            orders: {
+              where: { status: "PAID" },
+              select: { netAmountCents: true },
+            },
+            _count: {
+              select: {
+                enrollments: { where: { status: { in: ["ACTIVE", "COMPLETED"] } } },
+              },
+            },
+          },
+        },
+      },
+    }),
+  ]);
+
+  const paidOrders = orders.filter((o) => o.status === "PAID");
+  const totalGrossRevenueCents = paidOrders.reduce(
+    (sum, o) => sum + o.netAmountCents,
+    0
+  );
+  const platformNetCents = platformLedger.reduce(
+    (sum, l) => sum + l.amountCents,
+    0
+  );
+  const inReviewCount = courses.filter((c) => c.status === "IN_REVIEW").length;
+
+  // Ordenar fila de curadoria priorizando IN_REVIEW e CHANGES_REQUESTED
+  const statusPriority: Record<string, number> = {
+    IN_REVIEW: 0,
+    CHANGES_REQUESTED: 1,
+    DRAFT: 2,
+    REJECTED: 3,
+    PUBLISHED: 4,
+    ARCHIVED: 5,
+  };
+  const sortedCourses = [...courses].sort(
+    (a, b) => (statusPriority[a.status] ?? 9) - (statusPriority[b.status] ?? 9)
+  );
+
+  // Relatório de desempenho por professor
+  const instructorReport = instructors.map((inst) => {
+    const salesCents = inst.courses.reduce(
+      (s, c) => s + c.orders.reduce((s2, o) => s2 + o.netAmountCents, 0),
+      0
+    );
+    const salesCount = inst.courses.reduce((s, c) => s + c.orders.length, 0);
+    const studentsCount = inst.courses.reduce(
+      (s, c) => s + c._count.enrollments,
+      0
+    );
+    return {
+      id: inst.id,
+      name: `${inst.academicTitle} ${inst.user.name}`,
+      coursesCount: inst.courses.length,
+      studentsCount,
+      salesCount,
+      salesCents,
+    };
+  });
+
+  // Ranking cursos mais vendidos
+  const topCourses = [...courses]
+    .map((c) => ({
+      id: c.id,
+      title: c.title,
+      instructorName: `${c.instructor.academicTitle} ${c.instructor.user.name}`,
+      salesCount: c._count.orders,
+      revenueCents: c.orders.reduce((s, o) => s + o.netAmountCents, 0),
+    }))
+    .sort((a, b) => b.revenueCents - a.revenueCents);
+
+  return (
+    <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
+      <AdminDashboardClient
+        adminName={user.name}
+        stats={{
+          totalGrossRevenueCents,
+          platformNetCents,
+          inReviewCount,
+          enrollmentsCount,
+        }}
+        settings={{
+          directPlatformBps: settings.directPlatformBps,
+          directInstructorBps: settings.directInstructorBps,
+          affiliatePlatformBps: settings.affiliatePlatformBps,
+          affiliateInstructorBps: settings.affiliateInstructorBps,
+          affiliateShareBps: settings.affiliateShareBps,
+          refundWindowDays: settings.refundWindowDays,
+        }}
+        courses={sortedCourses.map((c) => ({
+          id: c.id,
+          slug: c.slug,
+          title: c.title,
+          area: c.area,
+          status: c.status,
+          workloadHours: c.workloadHours,
+          priceCents: c.priceCents,
+          modulesCount: c._count.modules,
+          instructorName: `${c.instructor.academicTitle} ${c.instructor.user.name}`,
+          directPlatformBps: c.directPlatformBps,
+          directInstructorBps: c.directInstructorBps,
+          affiliatePlatformBps: c.affiliatePlatformBps,
+          affiliateInstructorBps: c.affiliateInstructorBps,
+          affiliateShareBps: c.affiliateShareBps,
+          latestFeedback: c.reviewLogs[0]?.feedback ?? null,
+        }))}
+        affiliations={affiliations.map((a) => ({
+          id: a.id,
+          status: a.status,
+          trackingCode: a.trackingCode,
+          courseTitle: a.course.title,
+          affiliateName: a.affiliate.user.name,
+          affiliateEmail: a.affiliate.user.email,
+          clicksCount: a._count.clicks,
+          salesCount: a._count.orders,
+        }))}
+        coupons={coupons.map((cp) => ({
+          id: cp.id,
+          code: cp.code,
+          description: cp.description,
+          discountType: cp.discountType,
+          discountValue: cp.discountValue,
+          usedCount: cp.usedCount,
+          maxRedemptions: cp.maxRedemptions,
+          expiresAt: cp.expiresAt ? cp.expiresAt.toISOString() : null,
+          active: cp.active,
+          courseTitle: cp.course?.title ?? "Todos os cursos",
+        }))}
+        orders={orders.map((o) => ({
+          id: o.id,
+          orderNumber: o.orderNumber,
+          studentName: o.student.name,
+          courseTitle: o.course.title,
+          paymentMethod: o.paymentMethod,
+          installments: o.installments,
+          netAmountCents: o.netAmountCents,
+          status: o.status,
+          affiliateCode: o.affiliation?.trackingCode ?? null,
+          createdAt: o.createdAt.toISOString(),
+        }))}
+        topCourses={topCourses}
+        instructorReport={instructorReport}
+        emailLogs={emailLogs.map((e) => ({
+          id: e.id,
+          toEmail: e.toEmail,
+          eventType: e.eventType,
+          subject: e.subject,
+          bodyText: e.bodyText,
+          createdAt: e.createdAt.toISOString(),
+        }))}
+      />
+    </div>
+  );
+}

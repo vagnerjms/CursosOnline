@@ -1,0 +1,587 @@
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================================
+// 1. USUÁRIOS, PERFIS E LGPD
+// ============================================================================
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  passwordHash String
+  cpf          String?
+  phone        String?
+  avatarUrl    String?
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  roles             UserRole[]
+  instructorProfile InstructorProfile?
+  affiliateProfile  AffiliateProfile?
+  consentLogs       ConsentLog[]
+  orders            Order[]
+  enrollments       Enrollment[]
+  ratings           CourseRating[]
+  certificates      Certificate[]
+  ledgerEntries     SplitLedgerEntry[]
+  payouts           Payout[]
+  reviewActions     CourseReviewLog[]  @relation("ReviewerLogs")
+  approvedAffils    Affiliation[]      @relation("AffiliationApprover")
+  emailLogs         EmailLog[]
+}
+
+model UserRole {
+  id        String   @id @default(cuid())
+  userId    String
+  // STUDENT | INSTRUCTOR | AFFILIATE | ADMIN
+  role      String
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, role])
+  @@index([role])
+}
+
+model InstructorProfile {
+  id              String   @id @default(cuid())
+  userId          String   @unique
+  slug            String   @unique
+  academicTitle   String   // Ex: Prof. Dr., Profa. Dra., Prof. Me.
+  headline        String   // Ex: Doutor em Direito Digital pela USP
+  bio             String
+  education       String   // Formação acadêmica detalhada (JSON ou texto estruturado)
+  institution     String?  // Instituição de vínculo / formação
+  lattesUrl       String?
+  linkedinUrl     String?
+  photoUrl        String?
+  pixKey          String?
+  bankAccountInfo String?
+  verified        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  courses Course[]
+}
+
+model AffiliateProfile {
+  id              String   @id @default(cuid())
+  userId          String   @unique
+  code            String   @unique // Código base do afiliado (ex: MARCOS-EDU)
+  bio             String?
+  channels        String?  // Canais de divulgação (Instagram, YouTube, newsletter...)
+  pixKey          String?
+  bankAccountInfo String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  affiliations Affiliation[]
+}
+
+model ConsentLog {
+  id          String   @id @default(cuid())
+  userId      String
+  // LGPD_PRIVACY | TERMS_OF_USE | REFUND_POLICY | MARKETING_EMAIL
+  consentType String
+  version     String
+  accepted    Boolean  @default(true)
+  ipAddress   String?
+  userAgent   String?
+  createdAt   DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, consentType])
+}
+
+// ============================================================================
+// 2. ESCALABILIDADE ACADÊMICA: TRILHAS, TURMAS E CURSOS
+// ============================================================================
+
+model ProgramTrack {
+  id           String   @id @default(cuid())
+  slug         String   @unique
+  title        String
+  subtitle     String
+  description  String
+  // TRILHA | ESPECIALIZACAO | POS_GRADUACAO
+  programType  String   @default("TRILHA")
+  workloadHours Int     @default(120)
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  courses Course[]
+  cohorts Cohort[]
+}
+
+model Cohort {
+  id             String   @id @default(cuid())
+  programTrackId String
+  name           String   // Ex: Turma 2026.2
+  startsAt       DateTime
+  endsAt         DateTime?
+  maxStudents    Int?
+  status         String   @default("OPEN") // OPEN | IN_PROGRESS | COMPLETED
+  createdAt      DateTime @default(now())
+
+  programTrack ProgramTrack @relation(fields: [programTrackId], references: [id], onDelete: Cascade)
+}
+
+model Course {
+  id                   String   @id @default(cuid())
+  instructorId         String
+  programTrackId       String?
+  slug                 String   @unique
+  title                String
+  subtitle             String
+  description          String
+  syllabusSummary      String   // Ementa resumida / objetivos de aprendizagem
+  targetAudience       String?
+  area                 String
+  level                String   @default("EXTENSAO")
+  workloadHours        Int      @default(20)
+  coverImageUrl        String?
+  promoVideoUrl        String?
+  priceCents           Int      // Valor em centavos (ex: 49700 = R$ 497,00)
+  maxInstallments      Int      @default(12)
+  featured             Boolean  @default(false)
+
+  // Curadoria: DRAFT | IN_REVIEW | CHANGES_REQUESTED | REJECTED | PUBLISHED | ARCHIVED
+  status               String   @default("DRAFT")
+  publishedAt          DateTime?
+
+  // Regras de split customizáveis por curso (em basis points: 10000 = 100%). Null herda padrão global.
+  directPlatformBps    Int?
+  directInstructorBps  Int?
+  affiliatePlatformBps Int?
+  affiliateInstructorBps Int?
+  affiliateShareBps    Int?
+  allowAffiliates      Boolean  @default(true)
+
+  // Regras e personalização de certificado pelo professor
+  minQuizScore         Int      @default(70) // Percentual mínimo nas avaliações (0-100)
+  certAccentColor      String   @default("#B08942")
+  certTitleOverride    String?
+  certDescriptionText  String?
+  certSignatureName    String?
+  certSignatureRole    String?
+  certLogoLabel        String?
+
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  instructor    InstructorProfile @relation(fields: [instructorId], references: [id], onDelete: Cascade)
+  programTrack  ProgramTrack?     @relation(fields: [programTrackId], references: [id], onDelete: SetNull)
+  reviewLogs    CourseReviewLog[]
+  modules       Module[]
+  affiliations  Affiliation[]
+  coupons       Coupon[]
+  orders        Order[]
+  enrollments   Enrollment[]
+  ratings       CourseRating[]
+  certificates  Certificate[]
+
+  @@index([status])
+  @@index([area])
+  @@index([instructorId])
+}
+
+model CourseReviewLog {
+  id           String   @id @default(cuid())
+  courseId     String
+  reviewerId   String?
+  // SUBMITTED | APPROVED | CHANGES_REQUESTED | REJECTED | ARCHIVED
+  decision     String
+  feedback     String
+  createdAt    DateTime @default(now())
+
+  course   Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  reviewer User?  @relation("ReviewerLogs", fields: [reviewerId], references: [id], onDelete: SetNull)
+
+  @@index([courseId, createdAt])
+}
+
+model Module {
+  id          String   @id @default(cuid())
+  courseId    String
+  title       String
+  description String?
+  position    Int      @default(1)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  course  Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  lessons Lesson[]
+  quiz    Quiz?
+
+  @@index([courseId, position])
+}
+
+model Lesson {
+  id              String   @id @default(cuid())
+  moduleId        String
+  title           String
+  summary         String?
+  contentMarkdown String?
+  videoKey        String   // Chave interna do provedor de vídeo protegido
+  durationMinutes Int      @default(15)
+  position        Int      @default(1)
+  isFreePreview   Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  module    Module           @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  resources LessonResource[]
+  progress  LessonProgress[]
+
+  @@index([moduleId, position])
+}
+
+model LessonResource {
+  id        String   @id @default(cuid())
+  lessonId  String
+  title     String
+  fileName  String
+  fileType  String   @default("PDF")
+  fileSize  String?  // Ex: "1.4 MB"
+  content   String   // Conteúdo textual/estruturado para gerar PDF real em sandbox ou URL no storage
+  createdAt DateTime @default(now())
+
+  lesson Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@index([lessonId])
+}
+
+model Quiz {
+  id           String   @id @default(cuid())
+  moduleId     String   @unique
+  title        String
+  description  String?
+  passingScore Int      @default(70) // Percentual mínimo 0-100
+  required     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  module    Module         @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  questions QuizQuestion[]
+  attempts  QuizAttempt[]
+}
+
+model QuizQuestion {
+  id          String @id @default(cuid())
+  quizId      String
+  prompt      String
+  explanation String?
+  position    Int    @default(1)
+
+  quiz    Quiz         @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  options QuizOption[]
+
+  @@index([quizId, position])
+}
+
+model QuizOption {
+  id         String  @id @default(cuid())
+  questionId String
+  label      String
+  isCorrect  Boolean @default(false)
+  position   Int     @default(1)
+
+  question QuizQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@index([questionId])
+}
+
+// ============================================================================
+// 3. PROGRAMA DE REVENDEDORES (AFILIADOS)
+// ============================================================================
+
+model Affiliation {
+  id               String    @id @default(cuid())
+  affiliateId      String
+  courseId         String
+  // PENDING | APPROVED | REJECTED | REVOKED
+  status           String    @default("PENDING")
+  trackingCode     String    @unique
+  requestNote      String?
+  reviewNote       String?
+  customShareBps   Int?      // Sobrescreve comissão do curso para este afiliado se definido
+  approvedById     String?
+  approvedAt       DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  affiliate  AffiliateProfile @relation(fields: [affiliateId], references: [id], onDelete: Cascade)
+  course     Course           @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  approvedBy User?            @relation("AffiliationApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  clicks     AffiliateClick[]
+  orders     Order[]
+
+  @@unique([affiliateId, courseId])
+  @@index([status])
+  @@index([trackingCode])
+}
+
+model AffiliateClick {
+  id            String   @id @default(cuid())
+  affiliationId String
+  referer       String?
+  userAgent     String?
+  createdAt     DateTime @default(now())
+
+  affiliation Affiliation @relation(fields: [affiliationId], references: [id], onDelete: Cascade)
+
+  @@index([affiliationId, createdAt])
+}
+
+// ============================================================================
+// 4. CUPONS, PAGAMENTOS, SPLIT AUTOMÁTICO E REPASSES
+// ============================================================================
+
+model Coupon {
+  id              String    @id @default(cuid())
+  code            String    @unique
+  description     String?
+  // PERCENTAGE | FIXED_CENTS
+  discountType    String    @default("PERCENTAGE")
+  discountValue   Int       // Se PERCENTAGE: 1-90; se FIXED_CENTS: valor em centavos
+  courseId        String?   // Null = válido para qualquer curso
+  maxRedemptions  Int?
+  usedCount       Int       @default(0)
+  startsAt        DateTime?
+  expiresAt       DateTime?
+  active          Boolean   @default(true)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  course Course? @relation(fields: [courseId], references: [id], onDelete: SetNull)
+  orders Order[]
+
+  @@index([code, active])
+}
+
+model Order {
+  id                 String    @id @default(cuid())
+  orderNumber        String    @unique
+  studentId          String
+  courseId           String
+  couponId           String?
+  affiliationId      String?
+  grossAmountCents   Int
+  discountCents      Int       @default(0)
+  netAmountCents     Int
+  // PIX | CREDIT_CARD | BOLETO
+  paymentMethod      String
+  installments       Int       @default(1)
+  // PENDING | PAID | REFUNDED | CANCELED
+  status             String    @default("PENDING")
+  providerName       String    @default("sandbox")
+  providerRef        String?
+  paymentPayloadJson String?   // QR Code Pix, linha digitável boleto, resumo cartão
+  paidAt             DateTime?
+  refundedAt         DateTime?
+  refundReason       String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  student       User               @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  course        Course             @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  coupon        Coupon?            @relation(fields: [couponId], references: [id], onDelete: SetNull)
+  affiliation   Affiliation?       @relation(fields: [affiliationId], references: [id], onDelete: SetNull)
+  ledgerEntries SplitLedgerEntry[]
+  enrollment    Enrollment?
+
+  @@index([studentId])
+  @@index([courseId])
+  @@index([status])
+  @@index([affiliationId])
+}
+
+model SplitLedgerEntry {
+  id              String   @id @default(cuid())
+  orderId         String
+  recipientUserId String?  // Null para beneficiário PLATFORM (conta da plataforma)
+  // PLATFORM | INSTRUCTOR | AFFILIATE
+  recipientRole   String
+  // CREDIT | REVERSAL
+  entryType       String   @default("CREDIT")
+  shareBps        Int      // Percentual aplicado em basis points
+  amountCents     Int      // Positivo para CREDIT, negativo para REVERSAL
+  // PENDING | AVAILABLE | PAID_OUT | CANCELED
+  status          String   @default("AVAILABLE")
+  payoutId        String?
+  description     String
+  createdAt       DateTime @default(now())
+
+  order         Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  recipientUser User?   @relation(fields: [recipientUserId], references: [id], onDelete: SetNull)
+  payout        Payout? @relation(fields: [payoutId], references: [id], onDelete: SetNull)
+
+  @@index([recipientUserId, recipientRole])
+  @@index([orderId])
+  @@index([status])
+}
+
+model Payout {
+  id            String    @id @default(cuid())
+  userId        String
+  // INSTRUCTOR | AFFILIATE
+  recipientRole String
+  amountCents   Int
+  // REQUESTED | PROCESSING | PAID | REJECTED
+  status        String    @default("PAID")
+  pixKeyUsed    String?
+  referenceCode String    @unique
+  notes         String?
+  processedAt   DateTime?
+  createdAt     DateTime  @default(now())
+
+  user          User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ledgerEntries SplitLedgerEntry[]
+
+  @@index([userId, recipientRole])
+}
+
+model PlatformSettings {
+  id                     String   @id @default("default")
+  directPlatformBps      Int      @default(2000) // 20%
+  directInstructorBps    Int      @default(8000) // 80%
+  affiliatePlatformBps   Int      @default(1500) // 15%
+  affiliateInstructorBps Int      @default(6500) // 65%
+  affiliateShareBps      Int      @default(2000) // 20%
+  refundWindowDays       Int      @default(7)
+  updatedAt              DateTime @updatedAt
+}
+
+// ============================================================================
+// 5. ÁREA DO ALUNO, PROGRESSO, AVALIAÇÕES E CERTIFICADOS
+// ============================================================================
+
+model Enrollment {
+  id              String    @id @default(cuid())
+  studentId       String
+  courseId        String
+  orderId         String?   @unique
+  // ACTIVE | COMPLETED | REFUNDED | SUSPENDED
+  status          String    @default("ACTIVE")
+  progressPercent Int       @default(0)
+  enrolledAt      DateTime  @default(now())
+  completedAt     DateTime?
+
+  student        User             @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  course         Course           @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  order          Order?           @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  lessonProgress LessonProgress[]
+  quizAttempts   QuizAttempt[]
+  certificate    Certificate?
+
+  @@unique([studentId, courseId])
+  @@index([studentId])
+  @@index([courseId])
+}
+
+model LessonProgress {
+  id             String    @id @default(cuid())
+  enrollmentId   String
+  lessonId       String
+  completed      Boolean   @default(false)
+  watchedSeconds Int       @default(0)
+  completedAt    DateTime?
+  updatedAt      DateTime  @updatedAt
+
+  enrollment Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  lesson     Lesson     @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@unique([enrollmentId, lessonId])
+}
+
+model QuizAttempt {
+  id           String   @id @default(cuid())
+  enrollmentId String
+  quizId       String
+  scorePercent Int
+  passed       Boolean
+  answersJson  String
+  createdAt    DateTime @default(now())
+
+  enrollment Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  quiz       Quiz       @relation(fields: [quizId], references: [id], onDelete: Cascade)
+
+  @@index([enrollmentId, quizId])
+}
+
+model CourseRating {
+  id        String   @id @default(cuid())
+  courseId  String
+  studentId String
+  rating    Int      // 1 a 5
+  comment   String
+  visible   Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  course  Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  student User   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([courseId, studentId])
+  @@index([courseId, visible])
+}
+
+model Certificate {
+  id                 String   @id @default(cuid())
+  enrollmentId       String   @unique
+  studentId          String
+  courseId           String
+  verificationCode   String   @unique // Ex: VER-2026-8F4K9P
+  studentName        String
+  courseTitle        String
+  workloadHours      Int
+  instructorName     String
+  instructorTitle    String
+  accentColor        String   @default("#B08942")
+  customDescription  String?
+  signatureName      String
+  signatureRole      String
+  issuedAt           DateTime @default(now())
+
+  enrollment Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  student    User       @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  course     Course     @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@index([verificationCode])
+  @@index([studentId])
+}
+
+// ============================================================================
+// 6. NOTIFICAÇÕES POR E-MAIL (LOG E AUDITORIA)
+// ============================================================================
+
+model EmailLog {
+  id         String   @id @default(cuid())
+  userId     String?
+  toEmail    String
+  subject    String
+  // ORDER_PAID | NEW_LESSON | COURSE_CURATION | CERTIFICATE_ISSUED | AFFILIATION_UPDATE | REFUND | WELCOME
+  eventType  String
+  bodyText   String
+  provider   String   @default("sandbox")
+  status     String   @default("SENT")
+  createdAt  DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([eventType, createdAt])
+  @@index([userId])
+}

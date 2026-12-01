@@ -1,0 +1,84 @@
+services:
+  db:
+    image: ${POSTGRES_IMAGE:-mirror.gcr.io/library/postgres:16-alpine}
+    container_name: veritas-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-veritas}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-veritas_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-veritas_cursos}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - veritas_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U ${POSTGRES_USER:-veritas} -d ${POSTGRES_DB:-veritas_cursos}",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - veritas_net
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: veritas-web
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-veritas}:${POSTGRES_PASSWORD:-veritas_dev_password}@db:5432/${POSTGRES_DB:-veritas_cursos}?schema=public
+      AUTH_SECRET: ${AUTH_SECRET:-veritas-dev-jwt-secret-change-in-production-32chars}
+      VIDEO_SIGNING_SECRET: ${VIDEO_SIGNING_SECRET:-veritas-video-hmac-secret-change-in-production}
+      NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-http://localhost:3000}
+      SEED_ON_START: ${SEED_ON_START:-true}
+      PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-sandbox}
+      VIDEO_PROVIDER: ${VIDEO_PROVIDER:-sandbox}
+      EMAIL_PROVIDER: ${EMAIL_PROVIDER:-sandbox}
+    ports:
+      - "${APP_PORT:-3000}:3000"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:3000/api/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 25s
+    networks:
+      - veritas_net
+
+  # Proxy HTTPS opcional para deploy direto em VPS:
+  # docker compose --profile production up -d --build
+  proxy:
+    image: ${CADDY_IMAGE:-mirror.gcr.io/library/caddy:2-alpine}
+    container_name: veritas-proxy
+    profiles: ["production"]
+    restart: unless-stopped
+    depends_on:
+      web:
+        condition: service_healthy
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - veritas_caddy_data:/data
+      - veritas_caddy_config:/config
+    networks:
+      - veritas_net
+
+volumes:
+  veritas_pgdata:
+  veritas_caddy_data:
+  veritas_caddy_config:
+
+networks:
+  veritas_net:
+    driver: bridge
