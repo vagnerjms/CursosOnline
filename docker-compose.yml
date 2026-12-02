@@ -37,6 +37,7 @@ services:
       AUTH_SECRET: ${AUTH_SECRET:-veritas-dev-jwt-secret-change-in-production-32chars}
       VIDEO_SIGNING_SECRET: ${VIDEO_SIGNING_SECRET:-veritas-video-hmac-secret-change-in-production}
       NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-http://localhost:3000}
+      NEXT_PUBLIC_DEMO_MODE: ${NEXT_PUBLIC_DEMO_MODE:-false}
       SEED_ON_START: ${SEED_ON_START:-true}
       PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-sandbox}
       VIDEO_PROVIDER: ${VIDEO_PROVIDER:-sandbox}

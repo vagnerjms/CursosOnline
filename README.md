@@ -81,8 +81,10 @@ npm run build
 
 ## Evolução para Produção (Adaptadores Desacoplados)
 
-- **Banco de Dados:** altere `provider = "postgresql"` em `prisma/schema.prisma` e aponte `DATABASE_URL` no `.env`.
+Consulte também a documentação completa de regras financeiras, afiliados, curadoria e checklist de Go-Live em [`docs/REGRAS_DE_NEGOCIO.md`](./docs/REGRAS_DE_NEGOCIO.md).
+
+- **Banco de Dados:** já configurado para `postgresql` em `prisma/schema.prisma` — gere migrações versionadas (`npx prisma migrate dev`) antes do deploy em produção e defina `NEXT_PUBLIC_DEMO_MODE="false"` e `SEED_ON_START="false"`.
 - **Gateway com Split:** implemente `PaymentProvider` em `src/lib/providers/payment/index.ts` para **Asaas** ou **Pagar.me**.
-- **Vídeo Protegido:** implemente `VideoProvider` em `src/lib/providers/video/index.ts` para **Bunny Stream**, **Cloudflare Stream** ou **Mux**.
+- **Vídeo Protegido:** implemente `VideoProvider` em `src/lib/providers/video/index.ts` para **Panda Video**, **Bunny Stream**, **Cloudflare Stream** ou **Mux**.
 - **E-mails Transacionais:** conecte **Resend** ou **Amazon SES** em `src/lib/providers/email/index.ts`.
 - **Identidade Visual:** personalize nome, CNPJ, domínio e paleta em `src/config/brand.ts`.

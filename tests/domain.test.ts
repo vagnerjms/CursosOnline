@@ -3,8 +3,13 @@ import {
   calculateSplit,
   evaluateCoupon,
   calculateInstallmentOptions,
+  resolveLedgerAvailability,
+  resolveAffiliateAttribution,
 } from "@/lib/services/split";
-import { resolveCurationTransition } from "@/lib/services/curation";
+import {
+  resolveCurationTransition,
+  classifyCourseChanges,
+} from "@/lib/services/curation";
 import { evaluateCertificateEligibility } from "@/lib/services/certificate";
 import { getVideoProvider } from "@/lib/providers/video";
 
@@ -206,5 +211,93 @@ describe("Provedor de Vídeo Protegido (Token Assinado HMAC)", () => {
       "lesson-other"
     );
     expect(wrongLesson.valid).toBe(false);
+  });
+});
+
+describe("Retenção D+N, Taxa do Gateway e Atribuição de Afiliados", () => {
+  it("deduz taxa do gateway antes do split e preserva fechamento exato em centavos", () => {
+    const res = calculateSplit({
+      netAmountCents: 100000,
+      gatewayFeeCents: 3490,
+      hasAffiliate: true,
+    });
+    expect(res.distributableAmountCents).toBe(96510);
+    expect(
+      res.platformAmountCents +
+        res.instructorAmountCents +
+        res.affiliateAmountCents
+    ).toBe(96510);
+  });
+
+  it("rejeita percentuais negativos mesmo que a soma dê 100%", () => {
+    expect(() =>
+      calculateSplit({
+        netAmountCents: 50000,
+        hasAffiliate: false,
+        courseOverride: {
+          directPlatformBps: -1000,
+          directInstructorBps: 11000,
+        },
+      })
+    ).toThrow();
+  });
+
+  it("calcula retenção D+14 como PENDING e D+0 como AVAILABLE", () => {
+    const paidAt = new Date("2026-12-01T12:00:00Z");
+    const held = resolveLedgerAvailability(paidAt, 14);
+    expect(held.status).toBe("PENDING");
+    expect(held.availableAt.toISOString()).toBe("2026-12-15T12:00:00.000Z");
+
+    const immediate = resolveLedgerAvailability(paidAt, 0);
+    expect(immediate.status).toBe("AVAILABLE");
+  });
+
+  it("aplica corretamente políticas FIRST_CLICK e LAST_CLICK de afiliado", () => {
+    expect(
+      resolveAffiliateAttribution({
+        existingCode: "AFIL-A",
+        incomingCode: "AFIL-B",
+        model: "FIRST_CLICK",
+      })
+    ).toBe("AFIL-A");
+
+    expect(
+      resolveAffiliateAttribution({
+        existingCode: "AFIL-A",
+        incomingCode: "AFIL-B",
+        model: "LAST_CLICK",
+      })
+    ).toBe("AFIL-B");
+  });
+});
+
+describe("Re-curadoria para Alterações Críticas Pós-Publicação", () => {
+  it("separa alterações leves (publicação direta) de alterações críticas (re-curadoria)", () => {
+    const res = classifyCourseChanges(
+      {
+        title: "Direito Digital",
+        priceCents: 49000,
+        workloadHours: 20,
+        minQuizScore: 70,
+        certAccentColor: "#B08942",
+      },
+      {
+        title: "Direito Digital Aplicado",
+        priceCents: 59000,
+        minQuizScore: 80,
+        certAccentColor: "#0F1E36",
+      }
+    );
+
+    expect(res.directUpdates).toEqual({
+      title: "Direito Digital Aplicado",
+      certAccentColor: "#0F1E36",
+    });
+    expect(res.criticalUpdates).toEqual({
+      priceCents: 59000,
+      minQuizScore: 80,
+    });
+    expect(res.criticalSummary).toContain("Preço do curso");
+    expect(res.criticalSummary).toContain("Nota mínima de aprovação");
   });
 });
