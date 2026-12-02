@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requireRole } from "@/lib/auth/session";
+import { releaseMaturedLedgerEntries } from "@/lib/services/order";
 import { InstructorDashboardClient } from "@/components/professor/InstructorDashboardClient";
 
 export const metadata: Metadata = {
@@ -39,7 +40,9 @@ export default async function ProfessorDashboardPage() {
     redirect("/");
   }
 
-  const [affiliations, ledgerEntries, payouts] = await Promise.all([
+  await releaseMaturedLedgerEntries(user.id);
+
+  const [affiliations, ledgerEntries, payouts, questions] = await Promise.all([
     prisma.affiliation.findMany({
       where: { course: { instructorId: profile.id } },
       include: {
@@ -72,6 +75,20 @@ export default async function ProfessorDashboardPage() {
     prisma.payout.findMany({
       where: { userId: user.id, recipientRole: "INSTRUCTOR" },
       orderBy: { createdAt: "desc" },
+    }),
+    prisma.lessonQuestion.findMany({
+      where: { course: { instructorId: profile.id } },
+      include: {
+        student: { select: { name: true } },
+        course: { select: { title: true } },
+        lesson: { select: { title: true } },
+        answers: {
+          orderBy: { createdAt: "asc" },
+          include: { author: { select: { name: true } } },
+        },
+      },
+      orderBy: [{ resolved: "asc" }, { createdAt: "desc" }],
+      take: 40,
     }),
   ]);
 
@@ -144,6 +161,23 @@ export default async function ProfessorDashboardPage() {
           status: p.status,
           pixKeyUsed: p.pixKeyUsed,
           createdAt: p.createdAt.toISOString(),
+        }))}
+        questions={questions.map((q) => ({
+          id: q.id,
+          title: q.title,
+          body: q.body,
+          resolved: q.resolved,
+          studentName: q.student.name,
+          courseTitle: q.course.title,
+          lessonTitle: q.lesson.title,
+          createdAt: q.createdAt.toISOString(),
+          answers: q.answers.map((a) => ({
+            id: a.id,
+            body: a.body,
+            isInstructor: a.isInstructor,
+            authorName: a.author.name,
+            createdAt: a.createdAt.toISOString(),
+          })),
         }))}
       />
     </div>

@@ -84,6 +84,23 @@ interface InstructorDashboardProps {
     pixKeyUsed: string | null;
     createdAt: string;
   }>;
+  questions: Array<{
+    id: string;
+    title: string;
+    body: string;
+    resolved: boolean;
+    studentName: string;
+    courseTitle: string;
+    lessonTitle: string;
+    createdAt: string;
+    answers: Array<{
+      id: string;
+      body: string;
+      isInstructor: boolean;
+      authorName: string;
+      createdAt: string;
+    }>;
+  }>;
 }
 
 export function InstructorDashboardClient({
@@ -93,9 +110,13 @@ export function InstructorDashboardClient({
   affiliations,
   ledger,
   payouts,
+  questions,
 }: InstructorDashboardProps) {
   const router = useRouter();
-  const [tab, setTab] = useState<"COURSES" | "AFFILIATES" | "FINANCE">("COURSES");
+  const [tab, setTab] = useState<"COURSES" | "QA" | "AFFILIATES" | "FINANCE">(
+    "COURSES"
+  );
+  const [answerDrafts, setAnswerDrafts] = useState<Record<string, string>>({});
   const [showNewForm, setShowNewForm] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [feedbackBanner, setFeedbackBanner] = useState<string | null>(null);
@@ -209,9 +230,34 @@ export function InstructorDashboardClient({
     router.refresh();
   }
 
+  async function handleAnswerQuestion(questionId: string) {
+    const body = (answerDrafts[questionId] || "").trim();
+    if (body.length < 5) {
+      setFeedbackBanner("Escreva uma resposta com pelo menos 5 caracteres.");
+      return;
+    }
+    setBusyId(questionId);
+    setFeedbackBanner(null);
+    const res = await fetch(`/api/questions/${questionId}/answers`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ body, markResolved: true }),
+    });
+    const data = await res.json();
+    setBusyId(null);
+    if (!res.ok) {
+      setFeedbackBanner(data.error || "Erro ao responder dúvida.");
+      return;
+    }
+    setAnswerDrafts((prev) => ({ ...prev, [questionId]: "" }));
+    setFeedbackBanner("Resposta publicada e aluno notificado por e-mail!");
+    router.refresh();
+  }
+
   const pendingAffiliatesCount = affiliations.filter(
     (a) => a.status === "PENDING"
   ).length;
+  const openQuestionsCount = questions.filter((q) => !q.resolved).length;
 
   return (
     <div>
@@ -297,6 +343,12 @@ export function InstructorDashboardClient({
       <div className="mt-8 flex flex-wrap gap-2 border-b border-border-warm">
         {[
           { id: "COURSES" as const, label: `Meus Cursos (${courses.length})` },
+          {
+            id: "QA" as const,
+            label: `Dúvidas (${questions.length})${
+              openQuestionsCount > 0 ? ` · ${openQuestionsCount} aberta${openQuestionsCount === 1 ? "" : "s"}` : ""
+            }`,
+          },
           {
             id: "AFFILIATES" as const,
             label: `Afiliados (${affiliations.length})${
@@ -544,7 +596,88 @@ export function InstructorDashboardClient({
         </div>
       )}
 
-      {/* ABA 2: AFILIADOS */}
+      {/* ABA 2: DÚVIDAS DOS ALUNOS (Q&A) */}
+      {tab === "QA" && (
+        <div className="mt-6 space-y-4">
+          {questions.length === 0 ? (
+            <div className="academic-card rounded-xl p-10 text-center text-sm text-[#5A6577]">
+              Nenhuma dúvida enviada pelos alunos até o momento.
+            </div>
+          ) : (
+            questions.map((q) => (
+              <div key={q.id} className="academic-card rounded-xl p-6 space-y-4">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge tone={q.resolved ? "emerald" : "amber"}>
+                        {q.resolved ? "Respondida" : "Aguardando resposta"}
+                      </Badge>
+                      <span className="text-xs text-[#5A6577]">
+                        {q.courseTitle} · {q.lessonTitle}
+                      </span>
+                    </div>
+                    <h3 className="mt-2 font-serif text-lg font-semibold text-oxford">
+                      {q.title}
+                    </h3>
+                    <p className="mt-1 text-sm text-[#2D3748]">{q.body}</p>
+                    <p className="mt-1.5 text-xs text-[#5A6577]">
+                      Por <strong>{q.studentName}</strong> em{" "}
+                      {formatDateBR(q.createdAt)}
+                    </p>
+                  </div>
+                </div>
+
+                {q.answers.length > 0 && (
+                  <div className="space-y-2 border-l-2 border-gold pl-4">
+                    {q.answers.map((ans) => (
+                      <div
+                        key={ans.id}
+                        className="rounded-lg bg-ivory p-3 text-xs text-[#2D3748]"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-oxford">
+                            {ans.authorName}{" "}
+                            {ans.isInstructor ? "· Docente" : ""}
+                          </span>
+                          <span className="text-[#5A6577]">
+                            {formatDateBR(ans.createdAt)}
+                          </span>
+                        </div>
+                        <p className="mt-1 leading-relaxed">{ans.body}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="flex flex-col gap-2 border-t border-border-warm pt-4 sm:flex-row">
+                  <input
+                    type="text"
+                    value={answerDrafts[q.id] || ""}
+                    onChange={(e) =>
+                      setAnswerDrafts((prev) => ({
+                        ...prev,
+                        [q.id]: e.target.value,
+                      }))
+                    }
+                    placeholder="Escreva sua resposta pedagógica para o aluno..."
+                    className="flex-1 rounded-md border border-border-warm bg-ivory/60 px-3.5 py-2 text-xs text-oxford"
+                  />
+                  <button
+                    type="button"
+                    disabled={busyId === q.id}
+                    onClick={() => handleAnswerQuestion(q.id)}
+                    className="rounded-md bg-oxford px-4 py-2 text-xs font-semibold text-white hover:bg-navy disabled:opacity-60"
+                  >
+                    {busyId === q.id ? "Enviando..." : "Responder aluno"}
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
+      {/* ABA 3: AFILIADOS */}
       {tab === "AFFILIATES" && (
         <div className="mt-6 space-y-4">
           {affiliations.length === 0 ? (
@@ -712,13 +845,20 @@ export function InstructorDashboardClient({
                           tone={
                             row.status === "PAID_OUT"
                               ? "emerald"
-                              : row.entryType === "REVERSAL"
+                              : row.status === "PENDING"
+                              ? "amber"
+                              : row.status === "CANCELED" ||
+                                row.entryType === "REVERSAL"
                               ? "rose"
                               : "gold"
                           }
                         >
                           {row.status === "PAID_OUT"
                             ? "Repassado"
+                            : row.status === "PENDING"
+                            ? "Em retenção"
+                            : row.status === "CANCELED"
+                            ? "Cancelado"
                             : row.entryType === "REVERSAL"
                             ? "Estornado"
                             : "Disponível"}

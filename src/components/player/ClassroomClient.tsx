@@ -86,18 +86,28 @@ export function ClassroomClient({
   initialRating,
 }: ClassroomProps) {
   const router = useRouter();
-  const firstLesson = modules[0]?.lessons[0] ?? null;
+  const firstLesson = modules.find((m) => m.lessons.length > 0)?.lessons[0] ?? null;
+  const firstLessonModule = modules.find((m) => m.lessons.length > 0) ?? null;
+  const firstQuizModule = modules.find((m) => m.quiz !== null) ?? null;
 
   const [activeView, setActiveView] = useState<
-    { type: "LESSON"; lesson: ClassroomLesson; moduleTitle: string } | { type: "QUIZ"; quiz: ClassroomQuiz; moduleTitle: string }
+    | { type: "LESSON"; lesson: ClassroomLesson; moduleTitle: string }
+    | { type: "QUIZ"; quiz: ClassroomQuiz; moduleTitle: string }
+    | null
   >(
-    firstLesson
-      ? { type: "LESSON", lesson: firstLesson, moduleTitle: modules[0].title }
-      : {
-          type: "QUIZ",
-          quiz: modules[0].quiz!,
-          moduleTitle: modules[0].title,
+    firstLesson && firstLessonModule
+      ? {
+          type: "LESSON",
+          lesson: firstLesson,
+          moduleTitle: firstLessonModule.title,
         }
+      : firstQuizModule?.quiz
+      ? {
+          type: "QUIZ",
+          quiz: firstQuizModule.quiz,
+          moduleTitle: firstQuizModule.title,
+        }
+      : null
   );
 
   const [completedIds, setCompletedIds] = useState<string[]>(
@@ -119,7 +129,32 @@ export function ClassroomClient({
   const [elapsedSec, setElapsedSec] = useState(0);
   const [speed, setSpeed] = useState(1);
   const [streamVerified, setStreamVerified] = useState(false);
+  const [watermarkText, setWatermarkText] = useState(
+    `${student.name} · ${student.email}`
+  );
   const [watermarkPos, setWatermarkPos] = useState({ top: 14, left: 8 });
+
+  // Estado do Espaço de Dúvidas (Q&A) da aula ativa
+  interface LessonQuestionItem {
+    id: string;
+    title: string;
+    body: string;
+    resolved: boolean;
+    studentName: string;
+    createdAt: string;
+    answers: Array<{
+      id: string;
+      body: string;
+      isInstructor: boolean;
+      authorName: string;
+      createdAt: string;
+    }>;
+  }
+  const [lessonQuestions, setLessonQuestions] = useState<LessonQuestionItem[]>([]);
+  const [questionTitle, setQuestionTitle] = useState("");
+  const [questionBody, setQuestionBody] = useState("");
+  const [questionFeedback, setQuestionFeedback] = useState<string | null>(null);
+  const [submittingQuestion, setSubmittingQuestion] = useState(false);
 
   // Estado do Quiz
   const [quizAnswers, setQuizAnswers] = useState<Record<string, string>>({});
@@ -142,9 +177,9 @@ export function ClassroomClient({
   );
   const [ratingSaved, setRatingSaved] = useState(false);
 
-  // Valida sessão assinada HMAC ao trocar de aula
+  // Valida sessão assinada HMAC e carrega dúvidas (Q&A) ao trocar de aula
   useEffect(() => {
-    if (activeView.type !== "LESSON") return;
+    if (!activeView || activeView.type !== "LESSON") return;
     let cancelled = false;
 
     fetch(activeView.lesson.streamUrl)
@@ -152,6 +187,18 @@ export function ClassroomClient({
       .then((data) => {
         if (!cancelled && data.authorized) {
           setStreamVerified(true);
+          if (data.protection?.watermarkText) {
+            setWatermarkText(data.protection.watermarkText);
+          }
+        }
+      })
+      .catch(() => {});
+
+    fetch(`/api/lessons/${activeView.lesson.id}/questions`)
+      .then((res) => res.json())
+      .then((data) => {
+        if (!cancelled && Array.isArray(data.questions)) {
+          setLessonQuestions(data.questions);
         }
       })
       .catch(() => {});
@@ -163,7 +210,7 @@ export function ClassroomClient({
 
   // Avança linha do tempo da aula e reposiciona marca d'água anti-pirataria
   useEffect(() => {
-    if (!playing || activeView.type !== "LESSON") return;
+    if (!playing || !activeView || activeView.type !== "LESSON") return;
     const totalSec = activeView.lesson.durationMinutes * 60;
     const timer = setInterval(() => {
       setElapsedSec((prev) => {
@@ -200,6 +247,7 @@ export function ClassroomClient({
         enrollmentId,
         lessonId,
         completed: nextDone,
+        watchedSeconds: Math.round(elapsedSec),
       }),
     });
 
@@ -225,7 +273,7 @@ export function ClassroomClient({
 
   async function submitQuiz(e: React.FormEvent) {
     e.preventDefault();
-    if (activeView.type !== "QUIZ") return;
+    if (!activeView || activeView.type !== "QUIZ") return;
     setSubmittingQuiz(true);
     const res = await fetch("/api/student/quiz", {
       method: "POST",
@@ -262,6 +310,33 @@ export function ClassroomClient({
       );
       router.refresh();
     }
+  }
+
+  async function submitQuestion(e: React.FormEvent) {
+    e.preventDefault();
+    if (!activeView || activeView.type !== "LESSON") return;
+    setSubmittingQuestion(true);
+    setQuestionFeedback(null);
+    const res = await fetch(`/api/lessons/${activeView.lesson.id}/questions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: questionTitle,
+        body: questionBody,
+      }),
+    });
+    const data = await res.json();
+    setSubmittingQuestion(false);
+    if (!res.ok) {
+      setQuestionFeedback(data.error || "Não foi possível enviar sua dúvida.");
+      return;
+    }
+    setLessonQuestions((prev) => [data.question, ...prev]);
+    setQuestionTitle("");
+    setQuestionBody("");
+    setQuestionFeedback(
+      "Dúvida publicada! O professor foi notificado para responder."
+    );
   }
 
   async function submitRating(e: React.FormEvent) {
@@ -338,7 +413,11 @@ export function ClassroomClient({
       {/* Grade principal: Player / Quiz à esquerda + Roteiro de Módulos à direita */}
       <div className="grid gap-6 lg:grid-cols-12">
         <div className="space-y-6 lg:col-span-8">
-          {activeView.type === "LESSON" ? (
+          {!activeView ? (
+            <div className="academic-card rounded-xl p-10 text-center text-sm text-[#5A6577]">
+              Este curso ainda não possui aulas ou avaliações publicadas.
+            </div>
+          ) : activeView.type === "LESSON" ? (
             <>
               {/* Player Protegido Anti-Download */}
               <div
@@ -354,7 +433,7 @@ export function ClassroomClient({
                       left: `${watermarkPos.left}%`,
                     }}
                   >
-                    {student.name} · {student.email}
+                    {watermarkText}
                   </div>
 
                   {/* Barra superior do player */}
@@ -510,6 +589,101 @@ export function ClassroomClient({
                         </a>
                       ))}
                     </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Espaço de Dúvidas (Q&A) da Aula */}
+              <div className="academic-card rounded-xl p-6 space-y-5">
+                <div>
+                  <h3 className="text-lg font-semibold text-oxford">
+                    Dúvidas sobre esta aula ({lessonQuestions.length})
+                  </h3>
+                  <p className="mt-1 text-xs text-[#5A6577]">
+                    Envie perguntas pedagógicas diretamente ao docente responsável.
+                  </p>
+                </div>
+
+                <form onSubmit={submitQuestion} className="space-y-3">
+                  <input
+                    type="text"
+                    required
+                    minLength={5}
+                    value={questionTitle}
+                    onChange={(e) => setQuestionTitle(e.target.value)}
+                    placeholder="Resumo da sua dúvida (ex.: Como aplicar a base legal no caso prático?)"
+                    className="w-full rounded-md border border-border-warm bg-ivory/60 px-3.5 py-2 text-sm text-oxford"
+                  />
+                  <textarea
+                    rows={2}
+                    required
+                    minLength={10}
+                    value={questionBody}
+                    onChange={(e) => setQuestionBody(e.target.value)}
+                    placeholder="Descreva sua dúvida com o contexto ou minuto da aula..."
+                    className="w-full rounded-md border border-border-warm bg-ivory/60 px-3.5 py-2 text-sm text-oxford"
+                  />
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    {questionFeedback ? (
+                      <span className="text-xs font-medium text-[#166534]">
+                        {questionFeedback}
+                      </span>
+                    ) : (
+                      <span className="text-xs text-[#5A6577]">
+                        Você receberá aviso por e-mail quando o docente responder.
+                      </span>
+                    )}
+                    <button
+                      type="submit"
+                      disabled={submittingQuestion}
+                      className="rounded-md bg-oxford px-4 py-2 text-xs font-semibold text-white hover:bg-navy disabled:opacity-60"
+                    >
+                      {submittingQuestion ? "Enviando..." : "Enviar dúvida"}
+                    </button>
+                  </div>
+                </form>
+
+                {lessonQuestions.length > 0 && (
+                  <div className="space-y-3 border-t border-border-warm pt-4">
+                    {lessonQuestions.map((q) => (
+                      <div
+                        key={q.id}
+                        className="rounded-lg border border-border-warm bg-ivory/70 p-4 space-y-2.5"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="text-sm font-semibold text-oxford">
+                            {q.title}
+                          </p>
+                          <Badge tone={q.resolved ? "emerald" : "amber"}>
+                            {q.resolved ? "Respondida" : "Aberta"}
+                          </Badge>
+                        </div>
+                        <p className="text-xs leading-relaxed text-[#2D3748]">
+                          {q.body}
+                        </p>
+                        <p className="text-[11px] text-[#5A6577]">
+                          Pergunta de <strong>{q.studentName}</strong>
+                        </p>
+                        {q.answers.length > 0 && (
+                          <div className="space-y-2 border-l-2 border-gold pl-3 pt-1">
+                            {q.answers.map((ans) => (
+                              <div
+                                key={ans.id}
+                                className="rounded bg-paper p-3 text-xs text-[#2D3748]"
+                              >
+                                <p className="font-semibold text-oxford">
+                                  {ans.authorName}{" "}
+                                  {ans.isInstructor ? "· Resposta Docente" : ""}
+                                </p>
+                                <p className="mt-1 leading-relaxed">
+                                  {ans.body}
+                                </p>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    ))}
                   </div>
                 )}
               </div>
@@ -690,7 +864,7 @@ export function ClassroomClient({
                 {mod.lessons.map((lesson) => {
                   const done = completedIds.includes(lesson.id);
                   const isCurrent =
-                    activeView.type === "LESSON" &&
+                    activeView?.type === "LESSON" &&
                     activeView.lesson.id === lesson.id;
                   return (
                     <button
@@ -744,7 +918,7 @@ export function ClassroomClient({
                       });
                     }}
                     className={`flex w-full items-center justify-between gap-2 px-4 py-3 text-left text-xs transition-colors ${
-                      activeView.type === "QUIZ" &&
+                      activeView?.type === "QUIZ" &&
                       activeView.quiz.id === mod.quiz.id
                         ? "bg-gold-soft font-semibold text-oxford"
                         : "bg-[#FAF8F3] hover:bg-ivory text-oxford"
