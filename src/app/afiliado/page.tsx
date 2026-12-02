@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requireRole } from "@/lib/auth/session";
-import { getPlatformSettings } from "@/lib/services/order";
+import { getPlatformSettings, releaseMaturedLedgerEntries } from "@/lib/services/order";
 import { AffiliateDashboardClient } from "@/components/afiliado/AffiliateDashboardClient";
 
 export const metadata: Metadata = {
@@ -21,6 +21,8 @@ export default async function AffiliateDashboardPage() {
   if (!profile) {
     redirect("/");
   }
+
+  await releaseMaturedLedgerEntries(user.id);
 
   const [settings, affiliations, availableCourses, ledgerEntries, payouts] =
     await Promise.all([
@@ -79,10 +81,9 @@ export default async function AffiliateDashboardPage() {
     .filter((e) => e.status === "AVAILABLE")
     .reduce((sum, e) => sum + e.amountCents, 0);
 
-  const totalEarnedCents = ledgerEntries.reduce(
-    (sum, e) => sum + e.amountCents,
-    0
-  );
+  const totalEarnedCents = ledgerEntries
+    .filter((e) => e.status !== "CANCELED")
+    .reduce((sum, e) => sum + e.amountCents, 0);
 
   const totalClicks = affiliations.reduce((s, a) => s + a._count.clicks, 0);
   const totalSales = affiliations.reduce((s, a) => s + a._count.orders, 0);

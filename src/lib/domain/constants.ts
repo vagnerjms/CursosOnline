@@ -76,6 +76,7 @@ export const ORDER_STATUS = {
   PENDING: "PENDING",
   PAID: "PAID",
   REFUNDED: "REFUNDED",
+  CHARGEBACK: "CHARGEBACK",
   CANCELED: "CANCELED",
 } as const;
 
@@ -85,8 +86,28 @@ export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
   PENDING: "Aguardando pagamento",
   PAID: "Pago",
   REFUNDED: "Reembolsado",
+  CHARGEBACK: "Estornado (Chargeback)",
   CANCELED: "Cancelado",
 };
+
+export const AFFILIATE_ATTRIBUTION_MODELS = {
+  FIRST_CLICK: "FIRST_CLICK",
+  LAST_CLICK: "LAST_CLICK",
+} as const;
+
+export type AffiliateAttributionModel =
+  (typeof AFFILIATE_ATTRIBUTION_MODELS)[keyof typeof AFFILIATE_ATTRIBUTION_MODELS];
+
+export const LEDGER_STATUS_LABELS: Record<string, string> = {
+  PENDING: "Em retenção",
+  AVAILABLE: "Disponível",
+  PAID_OUT: "Repassado",
+  CANCELED: "Cancelado",
+};
+
+export function isEnrollmentAccessible(status: string | null | undefined): boolean {
+  return status === "ACTIVE" || status === "COMPLETED";
+}
 
 export function formatBRL(cents: number): string {
   return new Intl.NumberFormat("pt-BR", {

@@ -19,10 +19,12 @@ export default async function AdminDashboardPage() {
     affiliations,
     coupons,
     orders,
-    platformLedger,
+    paidRevenueAgg,
+    platformLedgerAgg,
     emailLogs,
     enrollmentsCount,
     instructors,
+    changeRequests,
   ] = await Promise.all([
     getPlatformSettings(),
     prisma.course.findMany({
@@ -65,9 +67,16 @@ export default async function AdminDashboardPage() {
       orderBy: { createdAt: "desc" },
       take: 40,
     }),
-    prisma.splitLedgerEntry.findMany({
-      where: { recipientRole: "PLATFORM" },
-      orderBy: { createdAt: "desc" },
+    prisma.order.aggregate({
+      where: { status: "PAID" },
+      _sum: { netAmountCents: true },
+    }),
+    prisma.splitLedgerEntry.aggregate({
+      where: {
+        recipientRole: "PLATFORM",
+        status: { not: "CANCELED" },
+      },
+      _sum: { amountCents: true },
     }),
     prisma.emailLog.findMany({
       orderBy: { createdAt: "desc" },
@@ -94,18 +103,21 @@ export default async function AdminDashboardPage() {
         },
       },
     }),
+    prisma.courseChangeRequest.findMany({
+      where: { status: "PENDING" },
+      include: {
+        course: { select: { id: true, title: true } },
+        requestedBy: { select: { name: true } },
+      },
+      orderBy: { createdAt: "desc" },
+    }),
   ]);
 
-  const paidOrders = orders.filter((o) => o.status === "PAID");
-  const totalGrossRevenueCents = paidOrders.reduce(
-    (sum, o) => sum + o.netAmountCents,
-    0
-  );
-  const platformNetCents = platformLedger.reduce(
-    (sum, l) => sum + l.amountCents,
-    0
-  );
-  const inReviewCount = courses.filter((c) => c.status === "IN_REVIEW").length;
+  const totalGrossRevenueCents = paidRevenueAgg._sum.netAmountCents ?? 0;
+  const platformNetCents = platformLedgerAgg._sum.amountCents ?? 0;
+  const inReviewCount =
+    courses.filter((c) => c.status === "IN_REVIEW").length +
+    changeRequests.length;
 
   // Ordenar fila de curadoria priorizando IN_REVIEW e CHANGES_REQUESTED
   const statusPriority: Record<string, number> = {
@@ -169,7 +181,18 @@ export default async function AdminDashboardPage() {
           affiliateInstructorBps: settings.affiliateInstructorBps,
           affiliateShareBps: settings.affiliateShareBps,
           refundWindowDays: settings.refundWindowDays,
+          payoutHoldDays: settings.payoutHoldDays,
+          affiliateAttributionModel: settings.affiliateAttributionModel,
+          affiliateCookieDays: settings.affiliateCookieDays,
         }}
+        changeRequests={changeRequests.map((cr) => ({
+          id: cr.id,
+          courseId: cr.course.id,
+          courseTitle: cr.course.title,
+          requestedByName: cr.requestedBy.name,
+          summary: cr.summary,
+          createdAt: cr.createdAt.toISOString(),
+        }))}
         courses={sortedCourses.map((c) => ({
           id: c.id,
           slug: c.slug,

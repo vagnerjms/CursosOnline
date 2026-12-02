@@ -34,9 +34,14 @@ model User {
   certificates      Certificate[]
   ledgerEntries     SplitLedgerEntry[]
   payouts           Payout[]
-  reviewActions     CourseReviewLog[]  @relation("ReviewerLogs")
-  approvedAffils    Affiliation[]      @relation("AffiliationApprover")
-  emailLogs         EmailLog[]
+  reviewActions       CourseReviewLog[]     @relation("ReviewerLogs")
+  approvedAffils      Affiliation[]         @relation("AffiliationApprover")
+  emailLogs           EmailLog[]
+  coordinatedTracks   ProgramTrack[]        @relation("TrackCoordinator")
+  lessonQuestions     LessonQuestion[]      @relation("StudentQuestions")
+  lessonAnswers       LessonAnswer[]        @relation("UserAnswers")
+  changeRequests      CourseChangeRequest[] @relation("ChangeRequester")
+  reviewedChanges     CourseChangeRequest[] @relation("ChangeReviewer")
 }
 
 model UserRole {
@@ -110,20 +115,22 @@ model ConsentLog {
 // ============================================================================
 
 model ProgramTrack {
-  id           String   @id @default(cuid())
-  slug         String   @unique
-  title        String
-  subtitle     String
-  description  String
+  id            String   @id @default(cuid())
+  slug          String   @unique
+  title         String
+  subtitle      String
+  description   String
   // TRILHA | ESPECIALIZACAO | POS_GRADUACAO
-  programType  String   @default("TRILHA")
-  workloadHours Int     @default(120)
-  active       Boolean  @default(true)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  programType   String   @default("TRILHA")
+  workloadHours Int      @default(120)
+  coordinatorId String?
+  active        Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
-  courses Course[]
-  cohorts Cohort[]
+  coordinator User?    @relation("TrackCoordinator", fields: [coordinatorId], references: [id], onDelete: SetNull)
+  courses     Course[]
+  cohorts     Cohort[]
 }
 
 model Cohort {
@@ -137,6 +144,7 @@ model Cohort {
   createdAt      DateTime @default(now())
 
   programTrack ProgramTrack @relation(fields: [programTrackId], references: [id], onDelete: Cascade)
+  enrollments  Enrollment[]
 }
 
 model Course {
@@ -182,16 +190,18 @@ model Course {
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
 
-  instructor    InstructorProfile @relation(fields: [instructorId], references: [id], onDelete: Cascade)
-  programTrack  ProgramTrack?     @relation(fields: [programTrackId], references: [id], onDelete: SetNull)
-  reviewLogs    CourseReviewLog[]
-  modules       Module[]
-  affiliations  Affiliation[]
-  coupons       Coupon[]
-  orders        Order[]
-  enrollments   Enrollment[]
-  ratings       CourseRating[]
-  certificates  Certificate[]
+  instructor     InstructorProfile     @relation(fields: [instructorId], references: [id], onDelete: Cascade)
+  programTrack   ProgramTrack?         @relation(fields: [programTrackId], references: [id], onDelete: SetNull)
+  reviewLogs     CourseReviewLog[]
+  changeRequests CourseChangeRequest[]
+  modules        Module[]
+  affiliations   Affiliation[]
+  coupons        Coupon[]
+  orders         Order[]
+  enrollments    Enrollment[]
+  ratings        CourseRating[]
+  certificates   Certificate[]
+  questions      LessonQuestion[]
 
   @@index([status])
   @@index([area])
@@ -245,6 +255,7 @@ model Lesson {
   module    Module           @relation(fields: [moduleId], references: [id], onDelete: Cascade)
   resources LessonResource[]
   progress  LessonProgress[]
+  questions LessonQuestion[]
 
   @@index([moduleId, position])
 }
@@ -373,28 +384,31 @@ model Coupon {
 }
 
 model Order {
-  id                 String    @id @default(cuid())
-  orderNumber        String    @unique
-  studentId          String
-  courseId           String
-  couponId           String?
-  affiliationId      String?
-  grossAmountCents   Int
-  discountCents      Int       @default(0)
-  netAmountCents     Int
+  id                       String    @id @default(cuid())
+  orderNumber              String    @unique
+  studentId                String
+  courseId                 String
+  couponId                 String?
+  affiliationId            String?
+  grossAmountCents         Int
+  discountCents            Int       @default(0)
+  netAmountCents           Int
+  installmentInterestCents Int       @default(0)
+  totalChargedCents        Int       @default(0)
+  gatewayFeeCents          Int       @default(0)
   // PIX | CREDIT_CARD | BOLETO
-  paymentMethod      String
-  installments       Int       @default(1)
-  // PENDING | PAID | REFUNDED | CANCELED
-  status             String    @default("PENDING")
-  providerName       String    @default("sandbox")
-  providerRef        String?
-  paymentPayloadJson String?   // QR Code Pix, linha digitável boleto, resumo cartão
-  paidAt             DateTime?
-  refundedAt         DateTime?
-  refundReason       String?
-  createdAt          DateTime  @default(now())
-  updatedAt          DateTime  @updatedAt
+  paymentMethod            String
+  installments             Int       @default(1)
+  // PENDING | PAID | REFUNDED | CHARGEBACK | CANCELED
+  status                   String    @default("PENDING")
+  providerName             String    @default("sandbox")
+  providerRef              String?
+  paymentPayloadJson       String?   // QR Code Pix, linha digitável boleto, resumo cartão
+  paidAt                   DateTime?
+  refundedAt               DateTime?
+  refundReason             String?
+  createdAt                DateTime  @default(now())
+  updatedAt                DateTime  @updatedAt
 
   student       User               @relation(fields: [studentId], references: [id], onDelete: Cascade)
   course        Course             @relation(fields: [courseId], references: [id], onDelete: Cascade)
@@ -420,7 +434,8 @@ model SplitLedgerEntry {
   shareBps        Int      // Percentual aplicado em basis points
   amountCents     Int      // Positivo para CREDIT, negativo para REVERSAL
   // PENDING | AVAILABLE | PAID_OUT | CANCELED
-  status          String   @default("AVAILABLE")
+  status          String   @default("PENDING")
+  availableAt     DateTime @default(now())
   payoutId        String?
   description     String
   createdAt       DateTime @default(now())
@@ -431,7 +446,7 @@ model SplitLedgerEntry {
 
   @@index([recipientUserId, recipientRole])
   @@index([orderId])
-  @@index([status])
+  @@index([status, availableAt])
 }
 
 model Payout {
@@ -455,14 +470,17 @@ model Payout {
 }
 
 model PlatformSettings {
-  id                     String   @id @default("default")
-  directPlatformBps      Int      @default(2000) // 20%
-  directInstructorBps    Int      @default(8000) // 80%
-  affiliatePlatformBps   Int      @default(1500) // 15%
-  affiliateInstructorBps Int      @default(6500) // 65%
-  affiliateShareBps      Int      @default(2000) // 20%
-  refundWindowDays       Int      @default(7)
-  updatedAt              DateTime @updatedAt
+  id                        String   @id @default("default")
+  directPlatformBps         Int      @default(2000) // 20%
+  directInstructorBps       Int      @default(8000) // 80%
+  affiliatePlatformBps      Int      @default(1500) // 15%
+  affiliateInstructorBps    Int      @default(6500) // 65%
+  affiliateShareBps         Int      @default(2000) // 20%
+  refundWindowDays          Int      @default(7)
+  payoutHoldDays            Int      @default(14)   // Retenção D+14 antes da liberação para saque
+  affiliateAttributionModel String   @default("LAST_CLICK") // FIRST_CLICK | LAST_CLICK
+  affiliateCookieDays       Int      @default(30)
+  updatedAt                 DateTime @updatedAt
 }
 
 // ============================================================================
@@ -473,6 +491,7 @@ model Enrollment {
   id              String    @id @default(cuid())
   studentId       String
   courseId        String
+  cohortId        String?
   orderId         String?   @unique
   // ACTIVE | COMPLETED | REFUNDED | SUSPENDED
   status          String    @default("ACTIVE")
@@ -482,6 +501,7 @@ model Enrollment {
 
   student        User             @relation(fields: [studentId], references: [id], onDelete: Cascade)
   course         Course           @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  cohort         Cohort?          @relation(fields: [cohortId], references: [id], onDelete: SetNull)
   order          Order?           @relation(fields: [orderId], references: [id], onDelete: SetNull)
   lessonProgress LessonProgress[]
   quizAttempts   QuizAttempt[]
@@ -490,6 +510,7 @@ model Enrollment {
   @@unique([studentId, courseId])
   @@index([studentId])
   @@index([courseId])
+  @@index([cohortId])
 }
 
 model LessonProgress {
@@ -573,7 +594,7 @@ model EmailLog {
   userId     String?
   toEmail    String
   subject    String
-  // ORDER_PAID | NEW_LESSON | COURSE_CURATION | CERTIFICATE_ISSUED | AFFILIATION_UPDATE | REFUND | WELCOME
+  // ORDER_PAID | NEW_LESSON | COURSE_CURATION | CERTIFICATE_ISSUED | AFFILIATION_UPDATE | REFUND | WELCOME | LESSON_QA | COURSE_CHANGE_REQUEST
   eventType  String
   bodyText   String
   provider   String   @default("sandbox")
@@ -584,4 +605,64 @@ model EmailLog {
 
   @@index([eventType, createdAt])
   @@index([userId])
+}
+
+// ============================================================================
+// 7. RE-CURADORIA PÓS-PUBLICAÇÃO E ESPAÇO DE DÚVIDAS (Q&A) POR AULA
+// ============================================================================
+
+model CourseChangeRequest {
+  id               String    @id @default(cuid())
+  courseId         String
+  requestedById    String
+  // PENDING | APPROVED | REJECTED
+  status           String    @default("PENDING")
+  summary          String
+  proposedDataJson String
+  reviewedById     String?
+  reviewNote       String?
+  reviewedAt       DateTime?
+  createdAt        DateTime  @default(now())
+
+  course      Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  requestedBy User   @relation("ChangeRequester", fields: [requestedById], references: [id], onDelete: Cascade)
+  reviewedBy  User?  @relation("ChangeReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@index([courseId, status])
+  @@index([status, createdAt])
+}
+
+model LessonQuestion {
+  id        String   @id @default(cuid())
+  lessonId  String
+  courseId  String
+  studentId String
+  title     String
+  body      String
+  resolved  Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  lesson  Lesson         @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  course  Course         @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  student User           @relation("StudentQuestions", fields: [studentId], references: [id], onDelete: Cascade)
+  answers LessonAnswer[]
+
+  @@index([lessonId, createdAt])
+  @@index([courseId, resolved])
+  @@index([studentId])
+}
+
+model LessonAnswer {
+  id           String   @id @default(cuid())
+  questionId   String
+  authorId     String
+  isInstructor Boolean  @default(false)
+  body         String
+  createdAt    DateTime @default(now())
+
+  question LessonQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  author   User           @relation("UserAnswers", fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([questionId, createdAt])
 }

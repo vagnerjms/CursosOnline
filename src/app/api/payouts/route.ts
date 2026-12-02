@@ -1,7 +1,14 @@
 import { NextResponse } from "next/server";
 import crypto from "crypto";
+import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth/session";
+import { releaseMaturedLedgerEntries } from "@/lib/services/order";
+
+const payoutSchema = z.object({
+  recipientRole: z.enum(["INSTRUCTOR", "AFFILIATE"]),
+  pixKey: z.string().trim().min(3, "Informe uma chave Pix válida.").max(140).optional(),
+});
 
 export async function POST(req: Request) {
   try {
@@ -10,77 +17,93 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Não autenticado." }, { status: 401 });
     }
 
-    const body = (await req.json()) as {
-      recipientRole?: "INSTRUCTOR" | "AFFILIATE";
-      pixKey?: string;
-    };
-
-    const recipientRole = body.recipientRole;
-    if (recipientRole !== "INSTRUCTOR" && recipientRole !== "AFFILIATE") {
+    const body = await req.json();
+    const parsed = payoutSchema.safeParse(body);
+    if (!parsed.success) {
       return NextResponse.json(
-        { error: "Perfil de repasse inválido." },
+        { error: parsed.error.issues[0]?.message || "Dados de repasse inválidos." },
         { status: 400 }
       );
     }
+
+    const { recipientRole, pixKey } = parsed.data;
 
     if (!user.roles.includes(recipientRole) && !user.roles.includes("ADMIN")) {
       return NextResponse.json({ error: "Sem permissão." }, { status: 403 });
     }
 
-    const availableEntries = await prisma.splitLedgerEntry.findMany({
-      where: {
-        recipientUserId: user.id,
-        recipientRole,
-        status: "AVAILABLE",
-      },
-    });
+    // Promove lançamentos cujo período de retenção (D+N) já venceu
+    await releaseMaturedLedgerEntries(user.id);
 
-    const netAvailableCents = availableEntries.reduce(
-      (sum, entry) => sum + entry.amountCents,
-      0
-    );
+    const payout = await prisma.$transaction(async (tx) => {
+      const availableEntries = await tx.splitLedgerEntry.findMany({
+        where: {
+          recipientUserId: user.id,
+          recipientRole,
+          status: "AVAILABLE",
+        },
+      });
 
-    if (netAvailableCents <= 0) {
-      return NextResponse.json(
-        { error: "Não há saldo positivo disponível para repasse no momento." },
-        { status: 400 }
+      const netAvailableCents = availableEntries.reduce(
+        (sum, entry) => sum + entry.amountCents,
+        0
       );
-    }
 
-    const referenceCode = `REP-${new Date().getFullYear()}-${crypto
-      .randomBytes(3)
-      .toString("hex")
-      .toUpperCase()}`;
+      if (availableEntries.length === 0 || netAvailableCents <= 0) {
+        throw new Error(
+          "Não há saldo positivo liberado para repasse no momento."
+        );
+      }
 
-    const payout = await prisma.payout.create({
-      data: {
-        userId: user.id,
-        recipientRole,
-        amountCents: netAvailableCents,
-        status: "PAID",
-        pixKeyUsed: body.pixKey?.trim() || user.email,
-        referenceCode,
-        processedAt: new Date(),
-        notes: `Repasse liquidado automaticamente (${availableEntries.length} lançamentos).`,
-      },
-    });
+      const referenceCode = `REP-${new Date().getFullYear()}-${crypto
+        .randomBytes(3)
+        .toString("hex")
+        .toUpperCase()}`;
 
-    await prisma.splitLedgerEntry.updateMany({
-      where: {
-        id: { in: availableEntries.map((e) => e.id) },
-      },
-      data: {
-        status: "PAID_OUT",
-        payoutId: payout.id,
-      },
+      const createdPayout = await tx.payout.create({
+        data: {
+          userId: user.id,
+          recipientRole,
+          amountCents: netAvailableCents,
+          status: "PAID",
+          pixKeyUsed: pixKey || user.email,
+          referenceCode,
+          processedAt: new Date(),
+          notes: `Repasse liquidado automaticamente (${availableEntries.length} lançamentos).`,
+        },
+      });
+
+      const entryIds = availableEntries.map((e) => e.id);
+      const updated = await tx.splitLedgerEntry.updateMany({
+        where: {
+          id: { in: entryIds },
+          status: "AVAILABLE",
+        },
+        data: {
+          status: "PAID_OUT",
+          payoutId: createdPayout.id,
+        },
+      });
+
+      // Trava otimista: previne double-spend em requisições concorrentes
+      if (updated.count !== entryIds.length) {
+        throw new Error(
+          "Conflito de concorrência detectado no saldo. Tente novamente."
+        );
+      }
+
+      return createdPayout;
     });
 
     return NextResponse.json({ ok: true, payout });
   } catch (err) {
-    console.error("Payout error:", err);
+    const message =
+      err instanceof Error ? err.message : "Falha ao processar repasse.";
+    const isBusinessError =
+      message.includes("saldo") || message.includes("concorrência");
     return NextResponse.json(
-      { error: "Falha ao processar repasse." },
-      { status: 500 }
+      { error: message },
+      { status: isBusinessError ? 409 : 500 }
     );
   }
 }

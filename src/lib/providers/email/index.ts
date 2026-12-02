@@ -4,8 +4,10 @@ export type EmailEventType =
   | "ORDER_PAID"
   | "NEW_LESSON"
   | "COURSE_CURATION"
+  | "COURSE_CHANGE_REQUEST"
   | "CERTIFICATE_ISSUED"
   | "AFFILIATION_UPDATE"
+  | "LESSON_QA"
   | "REFUND"
   | "WELCOME";
 

@@ -428,13 +428,20 @@ export function AffiliateDashboardClient({
                           tone={
                             row.status === "PAID_OUT"
                               ? "emerald"
-                              : row.entryType === "REVERSAL"
+                              : row.status === "PENDING"
+                              ? "amber"
+                              : row.status === "CANCELED" ||
+                                row.entryType === "REVERSAL"
                               ? "rose"
                               : "gold"
                           }
                         >
                           {row.status === "PAID_OUT"
                             ? "Repassado"
+                            : row.status === "PENDING"
+                            ? "Em retenção"
+                            : row.status === "CANCELED"
+                            ? "Cancelado"
                             : row.entryType === "REVERSAL"
                             ? "Estornado"
                             : "Disponível"}

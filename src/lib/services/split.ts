@@ -18,6 +18,8 @@ export interface GlobalSplitDefaults {
 
 export interface SplitResult {
   netAmountCents: number;
+  gatewayFeeCents: number;
+  distributableAmountCents: number;
   hasAffiliate: boolean;
   platformBps: number;
   instructorBps: number;
@@ -37,10 +39,11 @@ export const DEFAULT_GLOBAL_SPLIT: GlobalSplitDefaults = {
 
 /**
  * Resolve e calcula o split exato em centavos garantindo que a soma das partes
- * seja sempre idêntica ao valor líquido da venda (netAmountCents).
+ * seja sempre idêntica ao valor distribuível (netAmountCents - gatewayFeeCents).
  */
 export function calculateSplit(params: {
   netAmountCents: number;
+  gatewayFeeCents?: number;
   hasAffiliate: boolean;
   courseOverride?: SplitPolicyInput | null;
   affiliateCustomShareBps?: number | null;
@@ -48,11 +51,16 @@ export function calculateSplit(params: {
 }): SplitResult {
   const { netAmountCents, hasAffiliate, courseOverride, affiliateCustomShareBps } =
     params;
+  const gatewayFeeCents = params.gatewayFeeCents ?? 0;
 
   if (!Number.isInteger(netAmountCents) || netAmountCents < 0) {
     throw new Error("O valor líquido para split deve ser um inteiro não-negativo em centavos.");
   }
+  if (!Number.isInteger(gatewayFeeCents) || gatewayFeeCents < 0 || gatewayFeeCents > netAmountCents) {
+    throw new Error("A taxa do gateway deve ser um inteiro entre 0 e o valor líquido da venda.");
+  }
 
+  const distributableAmountCents = netAmountCents - gatewayFeeCents;
   const globals = params.globalDefaults ?? DEFAULT_GLOBAL_SPLIT;
 
   if (!hasAffiliate) {
@@ -61,17 +69,26 @@ export function calculateSplit(params: {
     const instructorBps =
       courseOverride?.directInstructorBps ?? 10000 - platformBps;
 
-    if (platformBps + instructorBps !== 10000) {
+    if (
+      platformBps < 0 ||
+      instructorBps < 0 ||
+      platformBps + instructorBps !== 10000
+    ) {
       throw new Error(
         `Percentuais de split direto inválidos: soma deve ser 100% (recebido ${(platformBps + instructorBps) / 100}%).`
       );
     }
 
-    const platformAmountCents = Math.floor((netAmountCents * platformBps) / 10000);
-    const instructorAmountCents = netAmountCents - platformAmountCents;
+    const platformAmountCents = Math.floor(
+      (distributableAmountCents * platformBps) / 10000
+    );
+    const instructorAmountCents =
+      distributableAmountCents - platformAmountCents;
 
     return {
       netAmountCents,
+      gatewayFeeCents,
+      distributableAmountCents,
       hasAffiliate: false,
       platformBps,
       instructorBps,
@@ -107,14 +124,20 @@ export function calculateSplit(params: {
     );
   }
 
-  const platformAmountCents = Math.floor((netAmountCents * platformBps) / 10000);
-  const affiliateAmountCents = Math.floor((netAmountCents * affiliateBps) / 10000);
+  const platformAmountCents = Math.floor(
+    (distributableAmountCents * platformBps) / 10000
+  );
+  const affiliateAmountCents = Math.floor(
+    (distributableAmountCents * affiliateBps) / 10000
+  );
   // O centavo residual vai para o produtor para fechamento exato
   const instructorAmountCents =
-    netAmountCents - platformAmountCents - affiliateAmountCents;
+    distributableAmountCents - platformAmountCents - affiliateAmountCents;
 
   return {
     netAmountCents,
+    gatewayFeeCents,
+    distributableAmountCents,
     hasAffiliate: true,
     platformBps,
     instructorBps,
@@ -123,6 +146,39 @@ export function calculateSplit(params: {
     instructorAmountCents,
     affiliateAmountCents,
   };
+}
+
+/**
+ * Calcula o status inicial e data de liberação do saldo (retenção D+N para cobertura de garantia/chargeback).
+ */
+export function resolveLedgerAvailability(
+  paidAt: Date,
+  payoutHoldDays: number
+): { status: "PENDING" | "AVAILABLE"; availableAt: Date } {
+  const safeDays = Math.max(0, Math.floor(payoutHoldDays));
+  if (safeDays === 0) {
+    return { status: "AVAILABLE", availableAt: new Date(paidAt.getTime()) };
+  }
+  const availableAt = new Date(
+    paidAt.getTime() + safeDays * 24 * 60 * 60 * 1000
+  );
+  return { status: "PENDING", availableAt };
+}
+
+/**
+ * Resolve o código de afiliado vencedor segundo o modelo de atribuição da plataforma.
+ */
+export function resolveAffiliateAttribution(params: {
+  existingCode?: string | null;
+  incomingCode: string;
+  model: "FIRST_CLICK" | "LAST_CLICK";
+}): string {
+  const existing = params.existingCode?.trim() || null;
+  const incoming = params.incomingCode.trim();
+  if (params.model === "FIRST_CLICK" && existing) {
+    return existing;
+  }
+  return incoming;
 }
 
 export interface CouponInput {
