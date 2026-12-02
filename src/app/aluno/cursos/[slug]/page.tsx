@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requireSessionUser } from "@/lib/auth/session";
+import { isEnrollmentAccessible } from "@/lib/domain/constants";
 import { getVideoProvider } from "@/lib/providers/video";
 import { ClassroomClient } from "@/components/player/ClassroomClient";
 
@@ -65,7 +66,7 @@ export default async function ClassroomPage({
     },
   });
 
-  if (!enrollment || enrollment.status === "REFUNDED") {
+  if (!enrollment || !isEnrollmentAccessible(enrollment.status)) {
     redirect(`/cursos/${course.slug}`);
   }
 

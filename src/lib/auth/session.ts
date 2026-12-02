@@ -8,11 +8,20 @@ import type { Role } from "@/lib/domain/constants";
 const SESSION_COOKIE_NAME = "veritas_session";
 const SESSION_DURATION_SECONDS = 60 * 60 * 24 * 7; // 7 dias
 
+const DEV_FALLBACK_SECRET =
+  "veritas-dev-jwt-secret-change-in-production-32chars";
+
 function getSecretKey(): Uint8Array {
-  const secret =
-    process.env.AUTH_SECRET ||
-    "veritas-dev-jwt-secret-change-in-production-32chars";
-  return new TextEncoder().encode(secret);
+  const secret = process.env.AUTH_SECRET;
+  if (
+    process.env.NODE_ENV === "production" &&
+    (!secret || secret.length < 32 || secret === DEV_FALLBACK_SECRET)
+  ) {
+    throw new Error(
+      "Configuração de segurança ausente: defina AUTH_SECRET com pelo menos 32 caracteres em produção."
+    );
+  }
+  return new TextEncoder().encode(secret || DEV_FALLBACK_SECRET);
 }
 
 export async function hashPassword(password: string): Promise<string> {

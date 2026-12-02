@@ -2,7 +2,16 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth/session";
 import { generateSimpleAcademicPdf } from "@/lib/services/pdf";
+import { isEnrollmentAccessible } from "@/lib/domain/constants";
 import { BRAND } from "@/config/brand";
+
+function sanitizeDownloadFilename(raw: string): string {
+  const cleaned = raw
+    .replace(/[\r\n"\\/]/g, "")
+    .replace(/[^a-zA-Z0-9._-]/g, "-")
+    .slice(0, 120);
+  return cleaned.endsWith(".pdf") ? cleaned : `${cleaned || "material"}.pdf`;
+}
 
 export async function GET(
   _req: Request,
@@ -21,7 +30,13 @@ export async function GET(
         include: {
           module: {
             include: {
-              course: { select: { id: true, title: true } },
+              course: {
+                select: {
+                  id: true,
+                  title: true,
+                  instructor: { select: { userId: true } },
+                },
+              },
             },
           },
         },
@@ -36,8 +51,9 @@ export async function GET(
     );
   }
 
-  const isPrivileged =
-    user.roles.includes("ADMIN") || user.roles.includes("INSTRUCTOR");
+  const isCourseOwner =
+    resource.lesson.module.course.instructor.userId === user.id;
+  const isPrivileged = user.roles.includes("ADMIN") || isCourseOwner;
 
   if (!isPrivileged) {
     const enrollment = await prisma.enrollment.findUnique({
@@ -48,7 +64,7 @@ export async function GET(
         },
       },
     });
-    if (!enrollment || enrollment.status === "REFUNDED") {
+    if (!enrollment || !isEnrollmentAccessible(enrollment.status)) {
       return NextResponse.json({ error: "Acesso negado." }, { status: 403 });
     }
   }
@@ -62,11 +78,14 @@ export async function GET(
     studentWatermark: `${user.name} (${user.email})`,
   });
 
+  const safeFileName = sanitizeDownloadFilename(resource.fileName);
+
   return new NextResponse(new Uint8Array(pdfBuffer), {
     status: 200,
     headers: {
       "Content-Type": "application/pdf",
-      "Content-Disposition": `attachment; filename="${resource.fileName}"`,
+      "Content-Disposition": `attachment; filename="${safeFileName}"`,
+      "X-Content-Type-Options": "nosniff",
       "Cache-Control": "private, no-store",
     },
   });

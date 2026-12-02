@@ -1,7 +1,15 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth/session";
+import { isEnrollmentAccessible } from "@/lib/domain/constants";
 import { syncEnrollmentProgressAndCertificate } from "@/lib/services/certificate";
+
+const quizSubmissionSchema = z.object({
+  enrollmentId: z.string().min(1),
+  quizId: z.string().min(1),
+  answers: z.record(z.string(), z.string()).default({}),
+});
 
 export async function POST(req: Request) {
   try {
@@ -10,11 +18,15 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Não autenticado." }, { status: 401 });
     }
 
-    const body = (await req.json()) as {
-      enrollmentId: string;
-      quizId: string;
-      answers: Record<string, string>; // questionId -> optionId
-    };
+    const parsed = quizSubmissionSchema.safeParse(await req.json());
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Respostas inválidas." },
+        { status: 400 }
+      );
+    }
+
+    const body = parsed.data;
 
     const enrollment = await prisma.enrollment.findUnique({
       where: { id: body.enrollmentId },
@@ -23,7 +35,7 @@ export async function POST(req: Request) {
     if (
       !enrollment ||
       enrollment.studentId !== user.id ||
-      enrollment.status === "REFUNDED"
+      !isEnrollmentAccessible(enrollment.status)
     ) {
       return NextResponse.json({ error: "Matrícula inválida." }, { status: 403 });
     }
@@ -31,6 +43,7 @@ export async function POST(req: Request) {
     const quiz = await prisma.quiz.findUnique({
       where: { id: body.quizId },
       include: {
+        module: { select: { courseId: true } },
         questions: {
           orderBy: { position: "asc" },
           include: { options: true },
@@ -45,9 +58,16 @@ export async function POST(req: Request) {
       );
     }
 
+    if (quiz.module.courseId !== enrollment.courseId) {
+      return NextResponse.json(
+        { error: "Avaliação não pertence ao curso matriculado." },
+        { status: 403 }
+      );
+    }
+
     let correctCount = 0;
     const feedback = quiz.questions.map((q) => {
-      const selectedOptionId = body.answers?.[q.id];
+      const selectedOptionId = body.answers[q.id];
       const correctOption = q.options.find((o) => o.isCorrect);
       const isCorrect =
         Boolean(correctOption) && selectedOptionId === correctOption?.id;
@@ -70,7 +90,7 @@ export async function POST(req: Request) {
         quizId: quiz.id,
         scorePercent,
         passed,
-        answersJson: JSON.stringify(body.answers || {}),
+        answersJson: JSON.stringify(body.answers),
       },
     });
 

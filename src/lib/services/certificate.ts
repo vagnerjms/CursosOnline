@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import QRCode from "qrcode";
 import { prisma } from "@/lib/db";
+import { isEnrollmentAccessible } from "@/lib/domain/constants";
 import { sendPlatformEmail } from "@/lib/providers/email";
 
 export interface CertificateEligibilityInput {
@@ -98,7 +99,7 @@ export async function syncEnrollmentProgressAndCertificate(enrollmentId: string)
     },
   });
 
-  if (!enrollment || enrollment.status === "REFUNDED") {
+  if (!enrollment || !isEnrollmentAccessible(enrollment.status)) {
     return null;
   }
 

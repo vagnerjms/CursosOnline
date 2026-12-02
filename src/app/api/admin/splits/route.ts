@@ -1,6 +1,24 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth/session";
+
+const pctField = z.number().finite().min(0).max(100);
+
+const splitsSchema = z.object({
+  scope: z.enum(["GLOBAL", "COURSE"]),
+  courseId: z.string().min(1).optional(),
+  resetToGlobal: z.boolean().optional(),
+  directPlatformPct: pctField.optional(),
+  directInstructorPct: pctField.optional(),
+  affiliatePlatformPct: pctField.optional(),
+  affiliateInstructorPct: pctField.optional(),
+  affiliateSharePct: pctField.optional(),
+  refundWindowDays: z.number().int().min(7).max(90).optional(),
+  payoutHoldDays: z.number().int().min(0).max(90).optional(),
+  affiliateAttributionModel: z.enum(["FIRST_CLICK", "LAST_CLICK"]).optional(),
+  affiliateCookieDays: z.number().int().min(1).max(365).optional(),
+});
 
 export async function POST(req: Request) {
   try {
@@ -12,17 +30,15 @@ export async function POST(req: Request) {
       );
     }
 
-    const body = (await req.json()) as {
-      scope: "GLOBAL" | "COURSE";
-      courseId?: string;
-      directPlatformPct: number;
-      directInstructorPct: number;
-      affiliatePlatformPct: number;
-      affiliateInstructorPct: number;
-      affiliateSharePct: number;
-      refundWindowDays?: number;
-      resetToGlobal?: boolean;
-    };
+    const parsed = splitsSchema.safeParse(await req.json());
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message || "Parâmetros inválidos." },
+        { status: 400 }
+      );
+    }
+
+    const body = parsed.data;
 
     if (body.scope === "COURSE" && body.courseId && body.resetToGlobal) {
       await prisma.course.update({
@@ -38,24 +54,40 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true });
     }
 
+    if (
+      body.directPlatformPct === undefined ||
+      body.directInstructorPct === undefined ||
+      body.affiliatePlatformPct === undefined ||
+      body.affiliateInstructorPct === undefined ||
+      body.affiliateSharePct === undefined
+    ) {
+      return NextResponse.json(
+        { error: "Informe todos os percentuais de split." },
+        { status: 400 }
+      );
+    }
+
     const dp = Math.round(body.directPlatformPct * 100);
     const di = Math.round(body.directInstructorPct * 100);
     const ap = Math.round(body.affiliatePlatformPct * 100);
     const ai = Math.round(body.affiliateInstructorPct * 100);
     const as = Math.round(body.affiliateSharePct * 100);
 
-    if (dp + di !== 10000) {
+    if (dp < 0 || di < 0 || dp + di !== 10000) {
       return NextResponse.json(
-        { error: "Split direto deve somar exatamente 100% (Plataforma + Professor)." },
+        {
+          error:
+            "Split direto deve somar exatamente 100% com valores não-negativos (Plataforma + Professor).",
+        },
         { status: 400 }
       );
     }
 
-    if (ap + ai + as !== 10000) {
+    if (ap < 0 || ai < 0 || as < 0 || ap + ai + as !== 10000) {
       return NextResponse.json(
         {
           error:
-            "Split com afiliado deve somar exatamente 100% (Plataforma + Professor + Revendedor).",
+            "Split com afiliado deve somar exatamente 100% com valores não-negativos (Plataforma + Professor + Revendedor).",
         },
         { status: 400 }
       );
@@ -70,8 +102,17 @@ export async function POST(req: Request) {
           affiliatePlatformBps: ap,
           affiliateInstructorBps: ai,
           affiliateShareBps: as,
-          ...(typeof body.refundWindowDays === "number"
+          ...(body.refundWindowDays !== undefined
             ? { refundWindowDays: body.refundWindowDays }
+            : {}),
+          ...(body.payoutHoldDays !== undefined
+            ? { payoutHoldDays: body.payoutHoldDays }
+            : {}),
+          ...(body.affiliateAttributionModel !== undefined
+            ? { affiliateAttributionModel: body.affiliateAttributionModel }
+            : {}),
+          ...(body.affiliateCookieDays !== undefined
+            ? { affiliateCookieDays: body.affiliateCookieDays }
             : {}),
         },
         create: {
@@ -82,6 +123,10 @@ export async function POST(req: Request) {
           affiliateInstructorBps: ai,
           affiliateShareBps: as,
           refundWindowDays: body.refundWindowDays ?? 7,
+          payoutHoldDays: body.payoutHoldDays ?? 14,
+          affiliateAttributionModel:
+            body.affiliateAttributionModel ?? "LAST_CLICK",
+          affiliateCookieDays: body.affiliateCookieDays ?? 30,
         },
       });
       return NextResponse.json({ ok: true });

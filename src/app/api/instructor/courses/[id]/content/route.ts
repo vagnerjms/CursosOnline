@@ -1,7 +1,50 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth/session";
 import { sendPlatformEmail } from "@/lib/providers/email";
+
+const contentPayloadSchema = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("MODULE"),
+    title: z.string().trim().min(3, "Informe o título do módulo.").max(160),
+    description: z.string().trim().max(500).optional(),
+  }),
+  z.object({
+    type: z.literal("LESSON"),
+    moduleId: z.string().min(1, "Selecione o módulo."),
+    title: z.string().trim().min(3, "Informe o título da aula.").max(160),
+    summary: z.string().trim().max(500).optional(),
+    contentMarkdown: z.string().trim().max(20000).optional(),
+    durationMinutes: z.number().int().min(1).max(360).optional(),
+  }),
+  z.object({
+    type: z.literal("RESOURCE"),
+    lessonId: z.string().min(1, "Selecione a aula."),
+    title: z.string().trim().min(3, "Informe o título do material PDF.").max(160),
+    fileName: z.string().trim().max(120).optional(),
+    content: z.string().trim().min(5, "Informe o conteúdo do material PDF.").max(40000),
+  }),
+  z.object({
+    type: z.literal("QUIZ"),
+    moduleId: z.string().min(1, "Selecione o módulo."),
+    title: z.string().trim().min(3, "Informe o título do questionário.").max(160),
+    passingScore: z.number().int().min(10).max(100).optional(),
+    prompt: z.string().trim().min(5, "Informe o enunciado da questão.").max(1000),
+    options: z
+      .array(
+        z.object({
+          label: z.string().trim().min(1).max(400),
+          isCorrect: z.boolean(),
+        })
+      )
+      .min(2, "Informe pelo menos duas alternativas.")
+      .max(6)
+      .refine((opts) => opts.some((o) => o.isCorrect), {
+        message: "Marque pelo menos uma alternativa correta.",
+      }),
+  }),
+]);
 
 export async function POST(
   req: Request,
@@ -21,44 +64,41 @@ export async function POST(
         modules: { include: { lessons: true } },
         enrollments: {
           where: { status: { in: ["ACTIVE", "COMPLETED"] } },
-          include: { student: { select: { id: true, email: true, name: true } } },
+          include: {
+            student: { select: { id: true, email: true, name: true } },
+          },
         },
       },
     });
 
     if (!course) {
-      return NextResponse.json({ error: "Curso não encontrado." }, { status: 404 });
+      return NextResponse.json(
+        { error: "Curso não encontrado." },
+        { status: 404 }
+      );
     }
 
     if (course.instructor.userId !== user.id && !user.roles.includes("ADMIN")) {
       return NextResponse.json({ error: "Sem permissão." }, { status: 403 });
     }
 
-    const body = (await req.json()) as {
-      type: "MODULE" | "LESSON" | "RESOURCE" | "QUIZ";
-      moduleId?: string;
-      lessonId?: string;
-      title?: string;
-      description?: string;
-      summary?: string;
-      contentMarkdown?: string;
-      durationMinutes?: number;
-      fileName?: string;
-      content?: string;
-      passingScore?: number;
-      prompt?: string;
-      options?: Array<{ label: string; isCorrect: boolean }>;
-    };
+    const rawBody = await req.json();
+    const parsed = contentPayloadSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message || "Dados de conteúdo inválidos." },
+        { status: 400 }
+      );
+    }
+
+    const body = parsed.data;
 
     if (body.type === "MODULE") {
-      if (!body.title?.trim()) {
-        return NextResponse.json({ error: "Informe o título do módulo." }, { status: 400 });
-      }
       const mod = await prisma.module.create({
         data: {
           courseId,
-          title: body.title.trim(),
-          description: body.description?.trim() || null,
+          title: body.title,
+          description: body.description || null,
           position: course.modules.length + 1,
         },
       });
@@ -66,26 +106,23 @@ export async function POST(
     }
 
     if (body.type === "LESSON") {
-      if (!body.moduleId || !body.title?.trim()) {
-        return NextResponse.json(
-          { error: "Selecione o módulo e informe o título da aula." },
-          { status: 400 }
-        );
-      }
       const targetMod = course.modules.find((m) => m.id === body.moduleId);
       if (!targetMod) {
-        return NextResponse.json({ error: "Módulo inválido." }, { status: 400 });
+        return NextResponse.json(
+          { error: "Módulo não pertence a este curso." },
+          { status: 403 }
+        );
       }
       const lesson = await prisma.lesson.create({
         data: {
           moduleId: body.moduleId,
-          title: body.title.trim(),
-          summary: body.summary?.trim() || null,
+          title: body.title,
+          summary: body.summary || null,
           contentMarkdown:
-            body.contentMarkdown?.trim() ||
+            body.contentMarkdown ||
             "Aula gravada e hospedada com proteção anti-download.",
           videoKey: `veritas-${course.slug}-l-${Date.now()}`,
-          durationMinutes: body.durationMinutes || 20,
+          durationMinutes: body.durationMinutes ?? 20,
           position: targetMod.lessons.length + 1,
         },
       });
@@ -105,40 +142,42 @@ export async function POST(
     }
 
     if (body.type === "RESOURCE") {
-      if (!body.lessonId || !body.title?.trim() || !body.content?.trim()) {
+      // Proteção anti-IDOR: garante que a aula pertence a um módulo deste curso
+      const lessonBelongsToCourse = course.modules.some((m) =>
+        m.lessons.some((l) => l.id === body.lessonId)
+      );
+      if (!lessonBelongsToCourse) {
         return NextResponse.json(
-          { error: "Informe aula, título e conteúdo do material PDF." },
-          { status: 400 }
+          { error: "Aula não pertence a este curso." },
+          { status: 403 }
         );
       }
+
       const resource = await prisma.lessonResource.create({
         data: {
           lessonId: body.lessonId,
-          title: body.title.trim(),
+          title: body.title,
           fileName:
-            body.fileName?.trim() ||
-            `${body.title.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-")}.pdf`,
+            body.fileName ||
+            `${body.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.pdf`,
           fileType: "PDF",
           fileSize: "480 KB",
-          content: body.content.trim(),
+          content: body.content,
         },
       });
       return NextResponse.json({ ok: true, resource });
     }
 
     if (body.type === "QUIZ") {
-      if (
-        !body.moduleId ||
-        !body.title?.trim() ||
-        !body.prompt?.trim() ||
-        !body.options ||
-        body.options.length < 2
-      ) {
+      // Proteção anti-IDOR: garante que o módulo pertence a este curso
+      const targetMod = course.modules.find((m) => m.id === body.moduleId);
+      if (!targetMod) {
         return NextResponse.json(
-          { error: "Preencha título, pergunta e pelo menos duas alternativas." },
-          { status: 400 }
+          { error: "Módulo não pertence a este curso." },
+          { status: 403 }
         );
       }
+
       const existingQuiz = await prisma.quiz.findUnique({
         where: { moduleId: body.moduleId },
       });
@@ -148,7 +187,7 @@ export async function POST(
         const created = await prisma.quiz.create({
           data: {
             moduleId: body.moduleId,
-            title: body.title.trim(),
+            title: body.title,
             passingScore: body.passingScore ?? course.minQuizScore,
             required: true,
           },
@@ -163,11 +202,11 @@ export async function POST(
       const question = await prisma.quizQuestion.create({
         data: {
           quizId,
-          prompt: body.prompt.trim(),
+          prompt: body.prompt,
           position: existingCount + 1,
           options: {
             create: body.options.map((o, idx) => ({
-              label: o.label.trim(),
+              label: o.label,
               isCorrect: Boolean(o.isCorrect),
               position: idx + 1,
             })),

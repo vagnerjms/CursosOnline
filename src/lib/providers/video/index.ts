@@ -23,11 +23,20 @@ export interface VideoProvider {
   };
 }
 
+const DEV_FALLBACK_VIDEO_SECRET =
+  "veritas-video-hmac-secret-change-in-production";
+
 function getSigningSecret(): string {
-  return (
-    process.env.VIDEO_SIGNING_SECRET ||
-    "veritas-video-hmac-secret-change-in-production"
-  );
+  const secret = process.env.VIDEO_SIGNING_SECRET;
+  if (
+    process.env.NODE_ENV === "production" &&
+    (!secret || secret.length < 24 || secret === DEV_FALLBACK_VIDEO_SECRET)
+  ) {
+    throw new Error(
+      "Configuração de segurança ausente: defina VIDEO_SIGNING_SECRET com pelo menos 24 caracteres em produção."
+    );
+  }
+  return secret || DEV_FALLBACK_VIDEO_SECRET;
 }
 
 /**

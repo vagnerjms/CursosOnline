@@ -1,6 +1,24 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth/session";
+
+const couponSchema = z.union([
+  z.object({
+    action: z.literal("TOGGLE"),
+    couponId: z.string().min(1),
+  }),
+  z.object({
+    action: z.literal("CREATE").optional(),
+    code: z.string().trim().min(3, "Informe um código de cupom com ao menos 3 caracteres.").max(40),
+    description: z.string().trim().max(240).optional(),
+    discountType: z.enum(["PERCENTAGE", "FIXED_CENTS"]).default("PERCENTAGE"),
+    discountValue: z.number().int().min(1),
+    courseId: z.string().min(1).nullable().optional(),
+    maxRedemptions: z.number().int().min(1).nullable().optional(),
+    expiresAt: z.string().nullable().optional(),
+  }),
+]);
 
 export async function POST(req: Request) {
   try {
@@ -12,19 +30,17 @@ export async function POST(req: Request) {
       );
     }
 
-    const body = (await req.json()) as {
-      action?: "CREATE" | "TOGGLE";
-      couponId?: string;
-      code?: string;
-      description?: string;
-      discountType?: "PERCENTAGE" | "FIXED_CENTS";
-      discountValue?: number;
-      courseId?: string | null;
-      maxRedemptions?: number | null;
-      expiresAt?: string | null;
-    };
+    const parsed = couponSchema.safeParse(await req.json());
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message || "Dados de cupom inválidos." },
+        { status: 400 }
+      );
+    }
 
-    if (body.action === "TOGGLE" && body.couponId) {
+    const body = parsed.data;
+
+    if (body.action === "TOGGLE") {
       const current = await prisma.coupon.findUnique({
         where: { id: body.couponId },
       });
@@ -41,13 +57,14 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true, coupon: updated });
     }
 
-    const normalizedCode = body.code?.trim().toUpperCase();
-    if (!normalizedCode || normalizedCode.length < 3) {
+    if (body.discountType === "PERCENTAGE" && body.discountValue > 95) {
       return NextResponse.json(
-        { error: "Informe um código de cupom com ao menos 3 caracteres." },
+        { error: "O desconto percentual não pode ultrapassar 95%." },
         { status: 400 }
       );
     }
+
+    const normalizedCode = body.code.toUpperCase();
 
     const existing = await prisma.coupon.findUnique({
       where: { code: normalizedCode },
@@ -62,11 +79,11 @@ export async function POST(req: Request) {
     const coupon = await prisma.coupon.create({
       data: {
         code: normalizedCode,
-        description: body.description?.trim() || null,
-        discountType: body.discountType || "PERCENTAGE",
-        discountValue: Number(body.discountValue) || 10,
+        description: body.description || null,
+        discountType: body.discountType,
+        discountValue: body.discountValue,
         courseId: body.courseId || null,
-        maxRedemptions: body.maxRedemptions ? Number(body.maxRedemptions) : null,
+        maxRedemptions: body.maxRedemptions ?? null,
         expiresAt: body.expiresAt ? new Date(body.expiresAt) : null,
         active: true,
       },

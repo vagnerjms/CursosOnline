@@ -1,7 +1,13 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth/session";
 import { sendPlatformEmail } from "@/lib/providers/email";
+
+const reviewSchema = z.object({
+  decision: z.enum(["APPROVED", "REJECTED", "REVOKED"]),
+  reviewNote: z.string().trim().max(1000).optional(),
+});
 
 export async function POST(
   req: Request,
@@ -14,14 +20,12 @@ export async function POST(
     }
 
     const { id } = await context.params;
-    const body = (await req.json()) as {
-      decision: "APPROVED" | "REJECTED" | "REVOKED";
-      reviewNote?: string;
-    };
-
-    if (!["APPROVED", "REJECTED", "REVOKED"].includes(body.decision)) {
+    const parsed = reviewSchema.safeParse(await req.json());
+    if (!parsed.success) {
       return NextResponse.json({ error: "Decisão inválida." }, { status: 400 });
     }
+
+    const body = parsed.data;
 
     const affiliation = await prisma.affiliation.findUnique({
       where: { id },
@@ -48,7 +52,7 @@ export async function POST(
       where: { id },
       data: {
         status: body.decision,
-        reviewNote: body.reviewNote?.trim() || null,
+        reviewNote: body.reviewNote || null,
         approvedById: user.id,
         approvedAt: body.decision === "APPROVED" ? new Date() : null,
       },

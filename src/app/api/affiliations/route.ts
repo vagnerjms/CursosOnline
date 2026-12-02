@@ -1,8 +1,14 @@
 import { NextResponse } from "next/server";
 import crypto from "crypto";
+import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth/session";
 import { slugify } from "@/lib/domain/constants";
+
+const requestAffiliationSchema = z.object({
+  courseId: z.string().min(1, "Curso não informado."),
+  requestNote: z.string().trim().max(1000).optional(),
+});
 
 export async function POST(req: Request) {
   try {
@@ -14,14 +20,15 @@ export async function POST(req: Request) {
       );
     }
 
-    const body = (await req.json()) as {
-      courseId?: string;
-      requestNote?: string;
-    };
-
-    if (!body.courseId) {
-      return NextResponse.json({ error: "Curso não informado." }, { status: 400 });
+    const parsed = requestAffiliationSchema.safeParse(await req.json());
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message || "Dados inválidos." },
+        { status: 400 }
+      );
     }
+
+    const body = parsed.data;
 
     const course = await prisma.course.findUnique({
       where: { id: body.courseId },
@@ -60,7 +67,7 @@ export async function POST(req: Request) {
         status: "PENDING",
         trackingCode,
         requestNote:
-          body.requestNote?.trim() ||
+          body.requestNote ||
           "Solicitação de afiliação para divulgação em meus canais.",
       },
     });

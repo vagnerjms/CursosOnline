@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { prisma } from "@/lib/db";
 import { requireSessionUser } from "@/lib/auth/session";
+import { getPlatformSettings } from "@/lib/services/order";
 import {
   ORDER_STATUS_LABELS,
   formatBRL,
@@ -29,7 +30,7 @@ export const dynamic = "force-dynamic";
 export default async function AlunoDashboardPage() {
   const user = await requireSessionUser();
 
-  const [enrollments, certificates, orders] = await Promise.all([
+  const [enrollments, certificates, orders, settings] = await Promise.all([
     prisma.enrollment.findMany({
       where: {
         studentId: user.id,
@@ -57,6 +58,7 @@ export default async function AlunoDashboardPage() {
       },
       orderBy: { createdAt: "desc" },
     }),
+    getPlatformSettings(),
   ]);
 
   const nowMs = new Date().getTime();
@@ -69,7 +71,7 @@ export default async function AlunoDashboardPage() {
       canRefund:
         order.status === "PAID" &&
         !order.enrollment?.certificate &&
-        daysSincePaid <= BRAND.defaultRefundDays,
+        daysSincePaid <= settings.refundWindowDays,
     };
   });
 

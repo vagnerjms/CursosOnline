@@ -40,6 +40,10 @@ const DEMO_ACCOUNTS = [
   },
 ];
 
+const SHOW_DEMO_LOGIN =
+  process.env.NEXT_PUBLIC_DEMO_MODE === "true" ||
+  process.env.NODE_ENV !== "production";
+
 function LoginContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -80,9 +84,17 @@ function LoginContent() {
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-14 sm:px-6 lg:px-8">
-      <div className="grid gap-8 lg:grid-cols-12">
+      <div
+        className={`grid gap-8 ${
+          SHOW_DEMO_LOGIN ? "lg:grid-cols-12" : "mx-auto max-w-lg"
+        }`}
+      >
         {/* Formulário */}
-        <div className="academic-card rounded-xl p-8 lg:col-span-6">
+        <div
+          className={`academic-card rounded-xl p-8 ${
+            SHOW_DEMO_LOGIN ? "lg:col-span-6" : ""
+          }`}
+        >
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-gold-dark">
             <Lock className="h-3.5 w-3.5" />
             Acesso Institucional
@@ -157,8 +169,9 @@ function LoginContent() {
           </div>
         </div>
 
-        {/* Contas de demonstração */}
-        <div className="rounded-xl border border-border-warm bg-stone-warm/60 p-8 lg:col-span-6">
+        {/* Contas de demonstração (ocultas em produção salvo se NEXT_PUBLIC_DEMO_MODE=true) */}
+        {SHOW_DEMO_LOGIN && (
+          <div className="rounded-xl border border-border-warm bg-stone-warm/60 p-8 lg:col-span-6">
           <p className="text-xs font-semibold uppercase tracking-[0.14em] text-gold-dark">
             Ambiente de Demonstração (Sandbox)
           </p>
@@ -206,6 +219,7 @@ function LoginContent() {
             })}
           </div>
         </div>
+        )}
       </div>
     </div>
   );

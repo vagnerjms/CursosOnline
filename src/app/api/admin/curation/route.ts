@@ -1,12 +1,23 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth/session";
-import {
-  resolveCurationTransition,
-  type CurationAction,
-} from "@/lib/services/curation";
+import { resolveCurationTransition } from "@/lib/services/curation";
 import type { CourseStatus } from "@/lib/domain/constants";
 import { sendPlatformEmail } from "@/lib/providers/email";
+
+const curationSchema = z.object({
+  courseId: z.string().min(1),
+  action: z.enum([
+    "SUBMIT_FOR_REVIEW",
+    "APPROVE",
+    "REQUEST_CHANGES",
+    "REJECT",
+    "ARCHIVE",
+    "RETURN_TO_DRAFT",
+  ]),
+  feedback: z.string().trim().min(5, "Informe o parecer de curadoria.").max(2000),
+});
 
 export async function POST(req: Request) {
   try {
@@ -18,18 +29,19 @@ export async function POST(req: Request) {
       );
     }
 
-    const body = (await req.json()) as {
-      courseId: string;
-      action: CurationAction;
-      feedback: string;
-    };
-
-    if (!body.courseId || !body.action || !body.feedback?.trim()) {
+    const parsed = curationSchema.safeParse(await req.json());
+    if (!parsed.success) {
       return NextResponse.json(
-        { error: "Informe curso, decisão e parecer de curadoria." },
+        {
+          error:
+            parsed.error.issues[0]?.message ||
+            "Informe curso, decisão e parecer de curadoria.",
+        },
         { status: 400 }
       );
     }
+
+    const body = parsed.data;
 
     const course = await prisma.course.findUnique({
       where: { id: body.courseId },
@@ -51,17 +63,6 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: transition.reason }, { status: 400 });
     }
 
-    const updated = await prisma.course.update({
-      where: { id: course.id },
-      data: {
-        status: transition.nextStatus,
-        publishedAt:
-          transition.nextStatus === "PUBLISHED"
-            ? course.publishedAt ?? new Date()
-            : course.publishedAt,
-      },
-    });
-
     const decisionLabel =
       body.action === "APPROVE"
         ? "APPROVED"
@@ -71,13 +72,28 @@ export async function POST(req: Request) {
         ? "REJECTED"
         : "ARCHIVED";
 
-    await prisma.courseReviewLog.create({
-      data: {
-        courseId: course.id,
-        reviewerId: user.id,
-        decision: decisionLabel,
-        feedback: body.feedback.trim(),
-      },
+    const updated = await prisma.$transaction(async (tx) => {
+      const updatedCourse = await tx.course.update({
+        where: { id: course.id },
+        data: {
+          status: transition.nextStatus,
+          publishedAt:
+            transition.nextStatus === "PUBLISHED"
+              ? course.publishedAt ?? new Date()
+              : course.publishedAt,
+        },
+      });
+
+      await tx.courseReviewLog.create({
+        data: {
+          courseId: course.id,
+          reviewerId: user.id,
+          decision: decisionLabel,
+          feedback: body.feedback,
+        },
+      });
+
+      return updatedCourse;
     });
 
     const subjectMap: Record<string, string> = {
@@ -91,8 +107,9 @@ export async function POST(req: Request) {
       userId: course.instructor.userId,
       toEmail: course.instructor.user.email,
       eventType: "COURSE_CURATION",
-      subject: subjectMap[decisionLabel] || `Atualização de curadoria: ${course.title}`,
-      bodyText: `Olá, ${course.instructor.academicTitle} ${course.instructor.user.name}. Parecer da administração sobre o curso "${course.title}": ${body.feedback.trim()}`,
+      subject:
+        subjectMap[decisionLabel] || `Atualização de curadoria: ${course.title}`,
+      bodyText: `Olá, ${course.instructor.academicTitle} ${course.instructor.user.name}. Parecer da administração sobre o curso "${course.title}": ${body.feedback}`,
     });
 
     return NextResponse.json({ ok: true, course: updated });

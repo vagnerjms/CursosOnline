@@ -2,6 +2,14 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth/session";
 import { getVideoProvider } from "@/lib/providers/video";
+import { isEnrollmentAccessible } from "@/lib/domain/constants";
+
+function maskCpf(cpf: string | null): string | null {
+  if (!cpf) return null;
+  const digits = cpf.replace(/\D/g, "");
+  if (digits.length !== 11) return null;
+  return `***.${digits.slice(3, 6)}.${digits.slice(6, 9)}-**`;
+}
 
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
@@ -34,7 +42,13 @@ export async function GET(req: Request) {
     include: {
       module: {
         include: {
-          course: { select: { id: true, title: true } },
+          course: {
+            select: {
+              id: true,
+              title: true,
+              instructor: { select: { userId: true } },
+            },
+          },
         },
       },
     },
@@ -47,8 +61,8 @@ export async function GET(req: Request) {
     );
   }
 
-  const isPrivileged =
-    user.roles.includes("ADMIN") || user.roles.includes("INSTRUCTOR");
+  const isCourseOwner = lesson.module.course.instructor.userId === user.id;
+  const isPrivileged = user.roles.includes("ADMIN") || isCourseOwner;
 
   if (!isPrivileged) {
     const enrollment = await prisma.enrollment.findUnique({
@@ -59,13 +73,18 @@ export async function GET(req: Request) {
         },
       },
     });
-    if (!enrollment || enrollment.status === "REFUNDED") {
+    if (!enrollment || !isEnrollmentAccessible(enrollment.status)) {
       return NextResponse.json(
         { error: "Matrícula ativa necessária para reproduzir esta aula." },
         { status: 403 }
       );
     }
   }
+
+  const maskedCpf = maskCpf(user.cpf);
+  const watermarkText = maskedCpf
+    ? `${user.name} · ${user.email} · CPF ${maskedCpf}`
+    : `${user.name} · ${user.email}`;
 
   return NextResponse.json(
     {
@@ -77,7 +96,7 @@ export async function GET(req: Request) {
       durationSeconds: lesson.durationMinutes * 60,
       protection: {
         downloadDisabled: true,
-        watermarkText: `${user.name} · ${user.email}`,
+        watermarkText,
         tokenValidatedAt: new Date().toISOString(),
       },
     },

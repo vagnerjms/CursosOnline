@@ -22,7 +22,21 @@ export async function POST(
       );
     }
 
-    if (order.studentId !== user.id && !user.roles.includes("ADMIN")) {
+    const isAdmin = user.roles.includes("ADMIN");
+    const isSandbox =
+      (process.env.PAYMENT_PROVIDER || "sandbox").toLowerCase() === "sandbox";
+
+    if (!isSandbox && !isAdmin) {
+      return NextResponse.json(
+        {
+          error:
+            "Confirmação manual disponível apenas em ambiente sandbox. Em produção o pagamento é confirmado automaticamente pelo gateway.",
+        },
+        { status: 403 }
+      );
+    }
+
+    if (order.studentId !== user.id && !isAdmin) {
       return NextResponse.json({ error: "Sem permissão." }, { status: 403 });
     }
 
