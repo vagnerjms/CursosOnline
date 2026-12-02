@@ -17,8 +17,9 @@ import {
 import { prisma } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth/session";
 import { BRAND } from "@/config/brand";
-import { formatBRL, formatDateBR } from "@/lib/domain/constants";
+import { formatBRL, formatDateBR, isEnrollmentAccessible } from "@/lib/domain/constants";
 import { Badge } from "@/components/ui/Badge";
+import { AffiliateRefTracker } from "@/components/catalog/AffiliateRefTracker";
 
 export const dynamic = "force-dynamic";
 
@@ -91,7 +92,7 @@ export default async function CourseSalesPage({
     notFound();
   }
 
-  // Rastreamento de link de afiliado autorizado (?ref=CODIGO)
+  // Rastreamento de link de afiliado autorizado (?ref=CODIGO) — clique e cookie registrados via Client Tracker
   let validRefCode: string | null = null;
   let validAffiliateName: string | null = null;
   if (ref && course.allowAffiliates) {
@@ -108,9 +109,6 @@ export default async function CourseSalesPage({
     ) {
       validRefCode = affiliation.trackingCode;
       validAffiliateName = affiliation.affiliate.user.name;
-      await prisma.affiliateClick.create({
-        data: { affiliationId: affiliation.id },
-      });
     }
   }
 
@@ -126,8 +124,7 @@ export default async function CourseSalesPage({
       })
     : null;
 
-  const isEnrolled =
-    existingEnrollment && existingEnrollment.status !== "REFUNDED";
+  const isEnrolled = isEnrollmentAccessible(existingEnrollment?.status);
 
   const totalLessons = course.modules.reduce(
     (sum, m) => sum + m.lessons.length,
@@ -157,6 +154,12 @@ export default async function CourseSalesPage({
 
   return (
     <div>
+      {validRefCode && (
+        <AffiliateRefTracker
+          courseId={course.id}
+          trackingCode={validRefCode}
+        />
+      )}
       {/* Cabeçalho do curso */}
       <section className="border-b border-border-warm bg-oxford text-white">
         <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8 lg:py-16">

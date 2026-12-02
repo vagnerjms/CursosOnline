@@ -151,10 +151,15 @@ export function CourseEditorClient({
         minQuizScore: Number(minQuizScore),
       }),
     });
+    const data = await res.json();
     setBusy(false);
     if (res.ok) {
-      setMessage("Personalização do certificado salva com sucesso!");
+      setMessage(
+        data.message || "Personalização do certificado salva com sucesso!"
+      );
       router.refresh();
+    } else {
+      setMessage(data.error || "Erro ao salvar personalização.");
     }
   }
 

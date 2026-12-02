@@ -43,7 +43,18 @@ interface AdminProps {
     affiliateInstructorBps: number;
     affiliateShareBps: number;
     refundWindowDays: number;
+    payoutHoldDays: number;
+    affiliateAttributionModel: string;
+    affiliateCookieDays: number;
   };
+  changeRequests: Array<{
+    id: string;
+    courseId: string;
+    courseTitle: string;
+    requestedByName: string;
+    summary: string;
+    createdAt: string;
+  }>;
   courses: Array<{
     id: string;
     slug: string;
@@ -124,6 +135,7 @@ export function AdminDashboardClient({
   adminName,
   stats,
   settings,
+  changeRequests,
   courses,
   affiliations,
   coupons,
@@ -149,6 +161,11 @@ export function AdminDashboardClient({
   const [ai, setAi] = useState(settings.affiliateInstructorBps / 100);
   const [as, setAs] = useState(settings.affiliateShareBps / 100);
   const [refundDays, setRefundDays] = useState(settings.refundWindowDays);
+  const [payoutHoldDays, setPayoutHoldDays] = useState(settings.payoutHoldDays);
+  const [attributionModel, setAttributionModel] = useState(
+    settings.affiliateAttributionModel || "LAST_CLICK"
+  );
+  const [cookieDays, setCookieDays] = useState(settings.affiliateCookieDays);
 
   // Split por Curso
   const [selectedCourseId, setSelectedCourseId] = useState(courses[0]?.id || "");
@@ -198,6 +215,36 @@ export function AdminDashboardClient({
     router.refresh();
   }
 
+  async function handleChangeRequest(
+    requestId: string,
+    decision: "APPROVED" | "REJECTED"
+  ) {
+    setBusyId(requestId);
+    setBanner(null);
+    const res = await fetch("/api/admin/change-requests", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        requestId,
+        decision,
+        reviewNote:
+          decision === "APPROVED"
+            ? "Alterações críticas validadas e aplicadas ao curso publicado."
+            : "Alterações críticas não aprovadas pela curadoria.",
+      }),
+    });
+    const data = await res.json();
+    setBusyId(null);
+    setBanner(
+      res.ok
+        ? decision === "APPROVED"
+          ? "Alteração pós-publicação aprovada e aplicada!"
+          : "Alteração pós-publicação recusada."
+        : data.error || "Erro ao analisar alteração."
+    );
+    if (res.ok) router.refresh();
+  }
+
   async function saveGlobalSplit(e: React.FormEvent) {
     e.preventDefault();
     setBusyId("global-split");
@@ -213,6 +260,9 @@ export function AdminDashboardClient({
         affiliateInstructorPct: Number(ai),
         affiliateSharePct: Number(as),
         refundWindowDays: Number(refundDays),
+        payoutHoldDays: Number(payoutHoldDays),
+        affiliateAttributionModel: attributionModel,
+        affiliateCookieDays: Number(cookieDays),
       }),
     });
     const data = await res.json();
@@ -411,6 +461,59 @@ export function AdminDashboardClient({
       {/* ABA 1: CURADORIA DE CURSOS */}
       {tab === "CURATION" && (
         <div className="mt-6 space-y-4">
+          {changeRequests.length > 0 && (
+            <div className="rounded-xl border border-[#F0D7A7] bg-[#FEF7E6] p-6 space-y-4">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#92540B]">
+                  Re-curadoria Pós-Publicação ({changeRequests.length})
+                </p>
+                <h2 className="mt-1 font-serif text-xl font-semibold text-oxford">
+                  Alterações críticas aguardando aprovação
+                </h2>
+                <p className="mt-1 text-xs text-[#7A5B22]">
+                  Os cursos permanecem publicados com a versão vigente até sua decisão.
+                </p>
+              </div>
+              <div className="space-y-3">
+                {changeRequests.map((cr) => (
+                  <div
+                    key={cr.id}
+                    className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-border-warm bg-paper p-4"
+                  >
+                    <div>
+                      <p className="text-sm font-semibold text-oxford">
+                        {cr.courseTitle}
+                      </p>
+                      <p className="mt-0.5 text-xs text-[#5A6577]">
+                        Solicitado por <strong>{cr.requestedByName}</strong> em{" "}
+                        {formatDateBR(cr.createdAt)} · Campos:{" "}
+                        <strong>{cr.summary}</strong>
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={busyId === cr.id}
+                        onClick={() => handleChangeRequest(cr.id, "APPROVED")}
+                        className="rounded-md bg-[#166534] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#14532D]"
+                      >
+                        Aprovar alterações
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busyId === cr.id}
+                        onClick={() => handleChangeRequest(cr.id, "REJECTED")}
+                        className="rounded-md border border-[#F3C6C6] bg-[#FDF2F2] px-3 py-1.5 text-xs font-semibold text-[#991B1B]"
+                      >
+                        Recusar
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {courses.map((c) => {
             const meta = COURSE_STATUS_META[c.status as CourseStatus] ?? {
               label: c.status,
@@ -588,18 +691,62 @@ export function AdminDashboardClient({
               </div>
             </div>
 
-            <div>
-              <label className="text-xs font-semibold text-oxford">
-                Prazo da política de reembolso (dias)
-              </label>
-              <input
-                type="number"
-                min={7}
-                max={30}
-                value={refundDays}
-                onChange={(e) => setRefundDays(Number(e.target.value))}
-                className="mt-1 w-32 rounded border border-border-warm bg-ivory/60 px-3 py-1.5 text-sm"
-              />
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="text-xs font-semibold text-oxford">
+                  Prazo da política de reembolso (dias)
+                </label>
+                <input
+                  type="number"
+                  min={7}
+                  max={90}
+                  value={refundDays}
+                  onChange={(e) => setRefundDays(Number(e.target.value))}
+                  className="mt-1 w-full rounded border border-border-warm bg-ivory/60 px-3 py-1.5 text-sm"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-oxford">
+                  Retenção antes do saque (D+dias)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={90}
+                  value={payoutHoldDays}
+                  onChange={(e) => setPayoutHoldDays(Number(e.target.value))}
+                  className="mt-1 w-full rounded border border-border-warm bg-ivory/60 px-3 py-1.5 text-sm"
+                />
+              </div>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="text-xs font-semibold text-oxford">
+                  Atribuição de afiliado
+                </label>
+                <select
+                  value={attributionModel}
+                  onChange={(e) => setAttributionModel(e.target.value)}
+                  className="mt-1 w-full rounded border border-border-warm bg-ivory/60 px-3 py-1.5 text-sm"
+                >
+                  <option value="LAST_CLICK">Último clique (padrão)</option>
+                  <option value="FIRST_CLICK">Primeiro clique</option>
+                </select>
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-oxford">
+                  Validade do cookie de afiliado (dias)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={365}
+                  value={cookieDays}
+                  onChange={(e) => setCookieDays(Number(e.target.value))}
+                  className="mt-1 w-full rounded border border-border-warm bg-ivory/60 px-3 py-1.5 text-sm"
+                />
+              </div>
             </div>
 
             <button

@@ -1,7 +1,12 @@
 import { NextResponse } from "next/server";
+import { cookies } from "next/headers";
 import { z } from "zod";
 import { getSessionUser } from "@/lib/auth/session";
 import { createOrderCheckout } from "@/lib/services/order";
+import {
+  AFFILIATE_COOKIE_NAME,
+  parseAffiliateCookie,
+} from "@/app/api/affiliations/track/route";
 
 const checkoutSchema = z.object({
   courseId: z.string().min(1),
@@ -31,13 +36,22 @@ export async function POST(req: Request) {
       );
     }
 
+    const cookieStore = await cookies();
+    const cookieMap = parseAffiliateCookie(
+      cookieStore.get(AFFILIATE_COOKIE_NAME)?.value
+    );
+    const trackingCode =
+      parsed.data.affiliateTrackingCode?.trim() ||
+      cookieMap[parsed.data.courseId] ||
+      null;
+
     const order = await createOrderCheckout({
       studentId: user.id,
       courseId: parsed.data.courseId,
       paymentMethod: parsed.data.paymentMethod,
       installments: parsed.data.installments,
       couponCode: parsed.data.couponCode,
-      affiliateTrackingCode: parsed.data.affiliateTrackingCode,
+      affiliateTrackingCode: trackingCode,
       cardLast4: parsed.data.cardLast4,
     });
 

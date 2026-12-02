@@ -1,9 +1,22 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth/session";
-import { calculateInstallmentOptions } from "@/lib/services/split";
+import {
+  calculateInstallmentOptions,
+  resolveAffiliateAttribution,
+} from "@/lib/services/split";
+import { getPlatformSettings } from "@/lib/services/order";
+import {
+  isEnrollmentAccessible,
+  type AffiliateAttributionModel,
+} from "@/lib/domain/constants";
+import {
+  AFFILIATE_COOKIE_NAME,
+  parseAffiliateCookie,
+} from "@/app/api/affiliations/track/route";
 import { CheckoutClient } from "@/components/checkout/CheckoutClient";
 
 export const metadata: Metadata = {
@@ -30,14 +43,18 @@ export default async function CheckoutPage({
     redirect(`/entrar?next=${encodeURIComponent(nextPath)}`);
   }
 
-  const course = await prisma.course.findUnique({
-    where: { slug },
-    include: {
-      instructor: {
-        include: { user: { select: { name: true } } },
+  const [course, settings, cookieStore] = await Promise.all([
+    prisma.course.findUnique({
+      where: { slug },
+      include: {
+        instructor: {
+          include: { user: { select: { name: true } } },
+        },
       },
-    },
-  });
+    }),
+    getPlatformSettings(),
+    cookies(),
+  ]);
 
   if (!course || course.status !== "PUBLISHED") {
     notFound();
@@ -52,14 +69,29 @@ export default async function CheckoutPage({
     },
   });
 
-  if (existingEnrollment && existingEnrollment.status !== "REFUNDED") {
+  if (existingEnrollment && isEnrollmentAccessible(existingEnrollment.status)) {
     redirect(`/aluno/cursos/${course.slug}`);
   }
 
+  // Combina cookie persistente com query param ?ref= respeitando a política (FIRST_CLICK | LAST_CLICK)
+  const cookieMap = parseAffiliateCookie(
+    cookieStore.get(AFFILIATE_COOKIE_NAME)?.value
+  );
+  const cookieRef = cookieMap[course.id] ?? null;
+  const effectiveRef = ref
+    ? resolveAffiliateAttribution({
+        existingCode: cookieRef,
+        incomingCode: ref.trim(),
+        model:
+          (settings.affiliateAttributionModel as AffiliateAttributionModel) ||
+          "LAST_CLICK",
+      })
+    : cookieRef;
+
   let validRef: { code: string; affiliateName: string } | null = null;
-  if (ref && course.allowAffiliates) {
+  if (effectiveRef && course.allowAffiliates) {
     const aff = await prisma.affiliation.findUnique({
-      where: { trackingCode: ref.trim() },
+      where: { trackingCode: effectiveRef.trim() },
       include: { affiliate: { include: { user: { select: { name: true } } } } },
     });
     if (
