@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { BookOpen, Briefcase, Share2, ArrowRight } from "lucide-react";
 import { BRAND } from "@/config/brand";
+import { PasswordInput } from "@/components/ui/PasswordInput";
+import { maskCpf, maskPhoneBR } from "@/lib/ui/masks";
 
 type ProfileType = "STUDENT" | "INSTRUCTOR" | "AFFILIATE";
 
@@ -207,9 +209,8 @@ function RegisterContent() {
             >
               Senha (mín. 6 caracteres) *
             </label>
-            <input
+            <PasswordInput
               id="reg-password"
-              type="password"
               required
               minLength={6}
               value={password}
@@ -228,8 +229,9 @@ function RegisterContent() {
             <input
               id="reg-cpf"
               type="text"
+              inputMode="numeric"
               value={cpf}
-              onChange={(e) => setCpf(e.target.value)}
+              onChange={(e) => setCpf(maskCpf(e.target.value))}
               placeholder="000.000.000-00"
               className="mt-1.5 w-full rounded-md border border-border-warm bg-ivory/60 px-3.5 py-2.5 text-sm text-oxford outline-none focus:border-oxford focus:bg-white"
             />
@@ -245,8 +247,9 @@ function RegisterContent() {
             <input
               id="reg-phone"
               type="text"
+              inputMode="tel"
               value={phone}
-              onChange={(e) => setPhone(e.target.value)}
+              onChange={(e) => setPhone(maskPhoneBR(e.target.value))}
               placeholder="(11) 99999-0000"
               className="mt-1.5 w-full rounded-md border border-border-warm bg-ivory/60 px-3.5 py-2.5 text-sm text-oxford outline-none focus:border-oxford focus:bg-white"
             />
@@ -384,6 +387,7 @@ function RegisterContent() {
           <label className="flex items-start gap-3 text-xs leading-relaxed text-[#475569] cursor-pointer">
             <input
               type="checkbox"
+              required
               checked={acceptLgpd}
               onChange={(e) => setAcceptLgpd(e.target.checked)}
               className="mt-0.5 h-4 w-4 rounded border-border-strong accent-oxford"

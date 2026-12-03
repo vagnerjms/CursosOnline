@@ -4,6 +4,7 @@ import { useState, Suspense } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { KeyRound, ArrowRight } from "lucide-react";
+import { PasswordInput } from "@/components/ui/PasswordInput";
 
 function ResetPasswordForm() {
   const searchParams = useSearchParams();
@@ -86,9 +87,8 @@ function ResetPasswordForm() {
               >
                 Nova senha (mínimo 6 caracteres)
               </label>
-              <input
+              <PasswordInput
                 id="new-password"
-                type="password"
                 required
                 minLength={6}
                 value={password}
@@ -104,9 +104,8 @@ function ResetPasswordForm() {
               >
                 Confirmar nova senha
               </label>
-              <input
+              <PasswordInput
                 id="confirm-password"
-                type="password"
                 required
                 minLength={6}
                 value={confirm}

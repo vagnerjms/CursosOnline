@@ -12,6 +12,7 @@ import {
   Lock,
 } from "lucide-react";
 import { BRAND } from "@/config/brand";
+import { PasswordInput } from "@/components/ui/PasswordInput";
 
 const DEMO_ACCOUNTS = [
   {
@@ -143,9 +144,8 @@ function LoginContent() {
                   Esqueci minha senha
                 </Link>
               </div>
-              <input
+              <PasswordInput
                 id="login-password"
-                type="password"
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}

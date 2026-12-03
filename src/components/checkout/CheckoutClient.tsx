@@ -14,6 +14,7 @@ import {
   Copy,
 } from "lucide-react";
 import { formatBRL, type PaymentMethod } from "@/lib/domain/constants";
+import { maskCardExpiry, maskCardNumber } from "@/lib/ui/masks";
 
 interface InstallmentOption {
   installments: number;
@@ -430,8 +431,9 @@ export function CheckoutClient({
               </label>
               <input
                 type="text"
+                inputMode="numeric"
                 value={cardNumber}
-                onChange={(e) => setCardNumber(e.target.value)}
+                onChange={(e) => setCardNumber(maskCardNumber(e.target.value))}
                 required
                 className="mt-1.5 w-full rounded-md border border-border-warm bg-white px-3.5 py-2.5 text-sm text-oxford"
               />
@@ -455,8 +457,10 @@ export function CheckoutClient({
                 </label>
                 <input
                   type="text"
+                  inputMode="numeric"
+                  placeholder="MM/AA"
                   value={cardExpiry}
-                  onChange={(e) => setCardExpiry(e.target.value)}
+                  onChange={(e) => setCardExpiry(maskCardExpiry(e.target.value))}
                   required
                   className="mt-1.5 w-full rounded-md border border-border-warm bg-white px-3.5 py-2.5 text-sm text-oxford"
                 />
@@ -467,8 +471,12 @@ export function CheckoutClient({
                 </label>
                 <input
                   type="text"
+                  inputMode="numeric"
+                  maxLength={4}
                   value={cardCvv}
-                  onChange={(e) => setCardCvv(e.target.value)}
+                  onChange={(e) =>
+                    setCardCvv(e.target.value.replace(/\D/g, "").slice(0, 4))
+                  }
                   required
                   className="mt-1.5 w-full rounded-md border border-border-warm bg-white px-3.5 py-2.5 text-sm text-oxford"
                 />

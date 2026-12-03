@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { User, Lock, ShieldCheck } from "lucide-react";
+import { PasswordInput } from "@/components/ui/PasswordInput";
+import { maskCpf, maskPhoneBR } from "@/lib/ui/masks";
 
 interface AccountProfileProps {
   user: {
@@ -172,8 +174,9 @@ export function AccountProfileClient({
             <label className="text-xs font-semibold text-oxford">CPF</label>
             <input
               type="text"
+              inputMode="numeric"
               value={cpf}
-              onChange={(e) => setCpf(e.target.value)}
+              onChange={(e) => setCpf(maskCpf(e.target.value))}
               placeholder="000.000.000-00"
               className="mt-1 w-full rounded-md border border-border-warm bg-ivory/60 px-3 py-2 text-sm text-oxford"
             />
@@ -184,8 +187,9 @@ export function AccountProfileClient({
             </label>
             <input
               type="text"
+              inputMode="tel"
               value={phone}
-              onChange={(e) => setPhone(e.target.value)}
+              onChange={(e) => setPhone(maskPhoneBR(e.target.value))}
               placeholder="(11) 99999-0000"
               className="mt-1 w-full rounded-md border border-border-warm bg-ivory/60 px-3 py-2 text-sm text-oxford"
             />
@@ -362,8 +366,7 @@ export function AccountProfileClient({
             <label className="text-xs font-semibold text-oxford">
               Senha atual
             </label>
-            <input
-              type="password"
+            <PasswordInput
               value={currentPassword}
               onChange={(e) => setCurrentPassword(e.target.value)}
               className="mt-1 w-full rounded-md border border-border-warm bg-ivory/60 px-3 py-2 text-sm text-oxford"
@@ -373,8 +376,7 @@ export function AccountProfileClient({
             <label className="text-xs font-semibold text-oxford">
               Nova senha (mínimo 6 caracteres)
             </label>
-            <input
-              type="password"
+            <PasswordInput
               minLength={6}
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}

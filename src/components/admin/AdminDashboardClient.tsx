@@ -14,6 +14,7 @@ import {
   Tag,
   Mail,
   RotateCcw,
+  Search,
 } from "lucide-react";
 import {
   AFFILIATION_STATUS_META,
@@ -153,9 +154,43 @@ export function AdminDashboardClient({
   const [banner, setBanner] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  // Feedback por curso na curadoria e parecer de alterações pós-publicação
+  // Feedback por curso na curadoria, parecer de alterações e nota de afiliação
   const [feedbackMap, setFeedbackMap] = useState<Record<string, string>>({});
   const [changeNoteMap, setChangeNoteMap] = useState<Record<string, string>>({});
+  const [affNoteMap, setAffNoteMap] = useState<Record<string, string>>({});
+
+  // Filtros operacionais (Curadoria & Pedidos)
+  const [curationSearch, setCurationSearch] = useState("");
+  const [curationStatusFilter, setCurationStatusFilter] = useState("ALL");
+  const [orderSearch, setOrderSearch] = useState("");
+  const [orderStatusFilter, setOrderStatusFilter] = useState("ALL");
+
+  const filteredCourses = courses.filter((c) => {
+    if (curationStatusFilter !== "ALL" && c.status !== curationStatusFilter) {
+      return false;
+    }
+    const q = curationSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      c.title.toLowerCase().includes(q) ||
+      c.instructorName.toLowerCase().includes(q) ||
+      c.area.toLowerCase().includes(q)
+    );
+  });
+
+  const filteredOrders = orders.filter((o) => {
+    if (orderStatusFilter !== "ALL" && o.status !== orderStatusFilter) {
+      return false;
+    }
+    const q = orderSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      o.orderNumber.toLowerCase().includes(q) ||
+      o.studentName.toLowerCase().includes(q) ||
+      o.courseTitle.toLowerCase().includes(q) ||
+      (o.affiliateCode || "").toLowerCase().includes(q)
+    );
+  });
 
   // Split Global
   const [dp, setDp] = useState(settings.directPlatformBps / 100);
@@ -368,15 +403,25 @@ export function AdminDashboardClient({
     decision: "APPROVED" | "REJECTED" | "REVOKED"
   ) {
     setBusyId(id);
+    setBanner(null);
+    const reviewNote = (affNoteMap[id] || "").trim() || undefined;
     const res = await fetch(`/api/affiliations/${id}/review`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ decision }),
+      body: JSON.stringify({ decision, reviewNote }),
     });
+    const data = await res.json();
     setBusyId(null);
     if (res.ok) {
+      setAffNoteMap((prev) => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
       setBanner("Afiliação atualizada pela administração.");
       router.refresh();
+    } else {
+      setBanner(data.error || "Falha ao atualizar afiliação.");
     }
   }
 
@@ -611,7 +656,69 @@ export function AdminDashboardClient({
             </div>
           )}
 
-          {courses.map((c) => {
+          {/* Barra de filtro da fila de curadoria */}
+          <div className="academic-card flex flex-wrap items-center gap-3 rounded-xl p-4">
+            <div className="relative flex-1 min-w-[220px]">
+              <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-[#64748B]" />
+              <input
+                type="text"
+                value={curationSearch}
+                onChange={(e) => setCurationSearch(e.target.value)}
+                aria-label="Filtrar cursos na curadoria"
+                placeholder="Buscar curso por título, docente ou área..."
+                className="w-full rounded-md border border-border-warm bg-ivory/60 py-2 pl-9 pr-3 text-xs text-oxford outline-none focus:border-oxford"
+              />
+            </div>
+            <select
+              value={curationStatusFilter}
+              onChange={(e) => setCurationStatusFilter(e.target.value)}
+              aria-label="Filtrar cursos por status"
+              className="rounded-md border border-border-warm bg-ivory/60 px-3 py-2 text-xs text-oxford outline-none focus:border-oxford"
+            >
+              <option value="ALL">Todos os status ({courses.length})</option>
+              <option value="IN_REVIEW">Em revisão</option>
+              <option value="CHANGES_REQUESTED">Ajustes solicitados</option>
+              <option value="DRAFT">Rascunho</option>
+              <option value="PUBLISHED">Publicado</option>
+              <option value="REJECTED">Reprovado</option>
+              <option value="ARCHIVED">Arquivado</option>
+            </select>
+            {(curationSearch || curationStatusFilter !== "ALL") && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCurationSearch("");
+                  setCurationStatusFilter("ALL");
+                }}
+                className="rounded-md border border-border-warm px-3 py-2 text-xs text-[#5A6577] hover:text-oxford"
+              >
+                Limpar
+              </button>
+            )}
+            <span className="text-xs text-[#5A6577]">
+              Exibindo <strong className="text-oxford">{filteredCourses.length}</strong> de{" "}
+              {courses.length}
+            </span>
+          </div>
+
+          {filteredCourses.length === 0 ? (
+            <div className="academic-card rounded-xl p-8 text-center">
+              <p className="text-sm font-medium text-oxford">
+                Nenhum curso encontrado com os filtros aplicados.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setCurationSearch("");
+                  setCurationStatusFilter("ALL");
+                }}
+                className="mt-3 rounded-md border border-border-warm bg-ivory px-3.5 py-1.5 text-xs font-semibold text-oxford hover:border-oxford"
+              >
+                Limpar filtros
+              </button>
+            </div>
+          ) : (
+            filteredCourses.map((c) => {
             const meta = COURSE_STATUS_META[c.status as CourseStatus] ?? {
               label: c.status,
               tone: "neutral" as const,
@@ -709,7 +816,8 @@ export function AdminDashboardClient({
                 </div>
               </div>
             );
-          })}
+          })
+          )}
         </div>
       )}
 
@@ -963,55 +1071,69 @@ export function AdminDashboardClient({
             return (
               <div
                 key={aff.id}
-                className="academic-card flex flex-wrap items-center justify-between gap-4 rounded-xl p-5"
+                className="academic-card space-y-3 rounded-xl p-5"
               >
-                <div>
-                  <div className="flex items-center gap-2">
-                    <Badge tone={meta.tone}>{meta.label}</Badge>
-                    <span className="font-mono text-xs text-[#5A6577]">
-                      {aff.trackingCode}
-                    </span>
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <Badge tone={meta.tone}>{meta.label}</Badge>
+                      <span className="font-mono text-xs text-[#5A6577]">
+                        {aff.trackingCode}
+                      </span>
+                    </div>
+                    <p className="mt-1.5 text-sm font-semibold text-oxford">
+                      {aff.affiliateName} → {aff.courseTitle}
+                    </p>
+                    <p className="text-xs text-[#5A6577]">
+                      {aff.affiliateEmail} · {aff.clicksCount} cliques ·{" "}
+                      {aff.salesCount} vendas
+                    </p>
                   </div>
-                  <p className="mt-1.5 text-sm font-semibold text-oxford">
-                    {aff.affiliateName} → {aff.courseTitle}
-                  </p>
-                  <p className="text-xs text-[#5A6577]">
-                    {aff.affiliateEmail} · {aff.clicksCount} cliques ·{" "}
-                    {aff.salesCount} vendas
-                  </p>
+                  <div className="flex gap-2">
+                    {aff.status !== "APPROVED" && (
+                      <button
+                        type="button"
+                        disabled={busyId === aff.id}
+                        onClick={() => reviewAffiliation(aff.id, "APPROVED")}
+                        className="rounded-md bg-[#166534] px-3 py-1.5 text-xs font-semibold text-white"
+                      >
+                        Aprovar
+                      </button>
+                    )}
+                    {aff.status === "PENDING" && (
+                      <button
+                        type="button"
+                        disabled={busyId === aff.id}
+                        onClick={() => reviewAffiliation(aff.id, "REJECTED")}
+                        className="rounded-md border border-[#F3C6C6] bg-[#FDF2F2] px-3 py-1.5 text-xs font-semibold text-[#991B1B]"
+                      >
+                        Recusar
+                      </button>
+                    )}
+                    {aff.status === "APPROVED" && (
+                      <button
+                        type="button"
+                        disabled={busyId === aff.id}
+                        onClick={() => reviewAffiliation(aff.id, "REVOKED")}
+                        className="rounded-md border border-border-warm px-3 py-1.5 text-xs text-[#5A6577] hover:text-oxford"
+                      >
+                        Revogar
+                      </button>
+                    )}
+                  </div>
                 </div>
-                <div className="flex gap-2">
-                  {aff.status !== "APPROVED" && (
-                    <button
-                      type="button"
-                      disabled={busyId === aff.id}
-                      onClick={() => reviewAffiliation(aff.id, "APPROVED")}
-                      className="rounded-md bg-[#166534] px-3 py-1.5 text-xs font-semibold text-white"
-                    >
-                      Aprovar
-                    </button>
-                  )}
-                  {aff.status === "PENDING" && (
-                    <button
-                      type="button"
-                      disabled={busyId === aff.id}
-                      onClick={() => reviewAffiliation(aff.id, "REJECTED")}
-                      className="rounded-md border border-[#F3C6C6] bg-[#FDF2F2] px-3 py-1.5 text-xs font-semibold text-[#991B1B]"
-                    >
-                      Recusar
-                    </button>
-                  )}
-                  {aff.status === "APPROVED" && (
-                    <button
-                      type="button"
-                      disabled={busyId === aff.id}
-                      onClick={() => reviewAffiliation(aff.id, "REVOKED")}
-                      className="rounded-md border border-border-warm px-3 py-1.5 text-xs text-[#5A6577]"
-                    >
-                      Revogar
-                    </button>
-                  )}
-                </div>
+                <input
+                  type="text"
+                  value={affNoteMap[aff.id] || ""}
+                  onChange={(e) =>
+                    setAffNoteMap((prev) => ({
+                      ...prev,
+                      [aff.id]: e.target.value,
+                    }))
+                  }
+                  placeholder="Motivo ou observação opcional (enviado por e-mail ao afiliado em caso de recusa ou revogação)..."
+                  className="w-full rounded-md border border-border-warm bg-ivory/60 px-3 py-1.5 text-xs text-oxford outline-none focus:border-oxford"
+                />
               </div>
             );
           })}
@@ -1204,10 +1326,55 @@ export function AdminDashboardClient({
           </div>
 
           <div className="academic-card overflow-hidden rounded-xl">
-            <div className="border-b border-border-warm px-5 py-4">
-              <h2 className="text-lg font-semibold">
-                Pedidos Recentes & Gestão de Reembolsos
-              </h2>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-warm px-5 py-4">
+              <div>
+                <h2 className="text-lg font-semibold">
+                  Pedidos Recentes & Gestão de Reembolsos
+                </h2>
+                <p className="text-xs text-[#5A6577]">
+                  Exibindo <strong className="text-oxford">{filteredOrders.length}</strong>{" "}
+                  de {orders.length} pedidos
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative min-w-[210px]">
+                  <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#64748B]" />
+                  <input
+                    type="text"
+                    value={orderSearch}
+                    onChange={(e) => setOrderSearch(e.target.value)}
+                    aria-label="Filtrar pedidos"
+                    placeholder="Nº pedido, aluno, curso ou afiliado..."
+                    className="w-full rounded-md border border-border-warm bg-ivory/60 py-1.5 pl-8 pr-3 text-xs text-oxford outline-none focus:border-oxford"
+                  />
+                </div>
+                <select
+                  value={orderStatusFilter}
+                  onChange={(e) => setOrderStatusFilter(e.target.value)}
+                  aria-label="Filtrar pedidos por status"
+                  className="rounded-md border border-border-warm bg-ivory/60 px-3 py-1.5 text-xs text-oxford outline-none focus:border-oxford"
+                >
+                  <option value="ALL">Todos os status</option>
+                  <option value="PAID">Pago</option>
+                  <option value="PENDING">Pendente</option>
+                  <option value="REFUNDED">Reembolsado</option>
+                  <option value="CHARGEBACK">Chargeback</option>
+                  <option value="FAILED">Recusado</option>
+                  <option value="CANCELED">Cancelado</option>
+                </select>
+                {(orderSearch || orderStatusFilter !== "ALL") && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOrderSearch("");
+                      setOrderStatusFilter("ALL");
+                    }}
+                    className="rounded-md border border-border-warm px-2.5 py-1.5 text-xs text-[#5A6577] hover:text-oxford"
+                  >
+                    Limpar
+                  </button>
+                )}
+              </div>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
@@ -1222,7 +1389,17 @@ export function AdminDashboardClient({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border-warm">
-                  {orders.map((o) => (
+                  {filteredOrders.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={6}
+                        className="px-5 py-8 text-center text-xs text-[#5A6577]"
+                      >
+                        Nenhum pedido corresponde aos filtros informados.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredOrders.map((o) => (
                     <tr key={o.id}>
                       <td className="px-5 py-3">
                         <p className="font-mono text-xs font-semibold text-oxford">
@@ -1281,7 +1458,8 @@ export function AdminDashboardClient({
                         )}
                       </td>
                     </tr>
-                  ))}
+                  ))
+                  )}
                 </tbody>
               </table>
             </div>
