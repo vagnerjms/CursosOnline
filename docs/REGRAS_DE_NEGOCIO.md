@@ -66,7 +66,10 @@ Este documento formaliza as regras financeiras, de afiliação, curadoria, segur
   - `/api/student/progress` e `/api/student/quiz` validam que aula e questionário pertencem ao curso da matrícula.
 - **Marca d'água dinâmica:** inclui nome, e-mail e CPF mascarado do aluno.
 - **Tela de login em produção:** botões de demonstração (`Veritas@2026`) são ocultados automaticamente em produção quando `NEXT_PUBLIC_DEMO_MODE="false"`.
-- **Banco de dados seguro no Docker:** `docker/entrypoint.sh` executa `prisma migrate deploy` quando há migrações versionadas e não usa `--accept-data-loss`.
+- **Rate Limiting & Recuperação de Senha:** proteção de janela deslizante em `/api/auth/login`, `/api/auth/register`, `/api/auth/forgot-password`, `/api/auth/reset-password` e `/api/checkout/preview`; recuperação de senha com token SHA-256 válido por 1 hora e resposta genérica anti-enumeração.
+- **Gestão de Conta & Editor Completo:** página `/conta` para atualização de dados pessoais, perfil docente/afiliado, chave Pix e troca de senha; editor de cursos (`/professor/cursos/[id]`) com CRUD completo (`POST`/`PATCH`/`DELETE`) e aba **Dados Gerais & Preço** integrada à re-curadoria.
+- **Apostilas em PDF:** geração multipágina com numeração de páginas, marca d'água em todas as páginas e suporte completo à acentuação em português (`WinAnsiEncoding`).
+- **Banco de dados seguro no Docker:** `docker/entrypoint.sh` executa `prisma migrate deploy` quando há migrações versionadas e não usa `--accept-data-loss`; `DATABASE_URL` configurada com `connection_limit=20&pool_timeout=20` e singleton Prisma global.
 
 ---
 

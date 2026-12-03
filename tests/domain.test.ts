@@ -12,6 +12,12 @@ import {
 } from "@/lib/services/curation";
 import { evaluateCertificateEligibility } from "@/lib/services/certificate";
 import { getVideoProvider } from "@/lib/providers/video";
+import { generateSimpleAcademicPdf } from "@/lib/services/pdf";
+import {
+  checkRateLimit,
+  hashResetToken,
+  resetRateLimitStore,
+} from "@/lib/security/rate-limit";
 
 describe("Motor de Split Automático (Centavos Exatos)", () => {
   it("divide venda direta corretamente com padrão global (20% / 80%)", () => {
@@ -299,5 +305,71 @@ describe("Re-curadoria para Alterações Críticas Pós-Publicação", () => {
     });
     expect(res.criticalSummary).toContain("Preço do curso");
     expect(res.criticalSummary).toContain("Nota mínima de aprovação");
+  });
+});
+
+describe("Rate Limiting, Recuperação de Senha e PDF Multipágina", () => {
+  it("bloqueia excesso de requisições dentro da janela e libera após expiração", () => {
+    resetRateLimitStore();
+    const t0 = 1_700_000_000_000;
+    expect(
+      checkRateLimit("login:1.2.3.4", { limit: 2, windowMs: 60_000, now: t0 })
+        .allowed
+    ).toBe(true);
+    expect(
+      checkRateLimit("login:1.2.3.4", {
+        limit: 2,
+        windowMs: 60_000,
+        now: t0 + 1000,
+      }).allowed
+    ).toBe(true);
+
+    const blocked = checkRateLimit("login:1.2.3.4", {
+      limit: 2,
+      windowMs: 60_000,
+      now: t0 + 2000,
+    });
+    expect(blocked.allowed).toBe(false);
+    expect(blocked.retryAfterSeconds).toBeGreaterThan(0);
+
+    const afterWindow = checkRateLimit("login:1.2.3.4", {
+      limit: 2,
+      windowMs: 60_000,
+      now: t0 + 61_000,
+    });
+    expect(afterWindow.allowed).toBe(true);
+  });
+
+  it("gera hash SHA-256 determinístico para tokens de redefinição de senha", () => {
+    const h1 = hashResetToken("token-secreto-abc");
+    const h2 = hashResetToken("token-secreto-abc");
+    const h3 = hashResetToken("outro-token");
+    expect(h1).toHaveLength(64);
+    expect(h1).toBe(h2);
+    expect(h1).not.toBe(h3);
+  });
+
+  it("gera PDF multipágina válido com acentuação WinAnsi preservada", () => {
+    const longBody = Array.from(
+      { length: 70 },
+      (_, i) =>
+        `Parágrafo ${i + 1}: A legislação brasileira de proteção de dados e educação continuada exige atenção à documentação.`
+    ).join("\n");
+
+    const buf = generateSimpleAcademicPdf({
+      institution: "Instituto Veritas",
+      courseTitle: "Direito Digital & Proteção de Dados",
+      lessonTitle: "Aula 1 — Fundamentos da LGPD",
+      resourceTitle: "Apostila Completa de Revisão",
+      body: longBody,
+      studentWatermark: "Camila Fernandes (camila@exemplo.edu.br)",
+    });
+
+    const content = buf.toString("latin1");
+    expect(content.startsWith("%PDF-1.4")).toBe(true);
+    expect(content).toContain("/Encoding /WinAnsiEncoding");
+    expect(content).toMatch(/\/Count [2-9]/);
+    // "ç" = octal \347 em WinAnsi/Latin-1
+    expect(content).toContain("\\347");
   });
 });
