@@ -18,6 +18,12 @@ import {
   hashResetToken,
   resetRateLimitStore,
 } from "@/lib/security/rate-limit";
+import {
+  maskCpf,
+  maskPhoneBR,
+  maskCardNumber,
+  maskCardExpiry,
+} from "@/lib/ui/masks";
 
 describe("Motor de Split Automático (Centavos Exatos)", () => {
   it("divide venda direta corretamente com padrão global (20% / 80%)", () => {
@@ -371,5 +377,28 @@ describe("Rate Limiting, Recuperação de Senha e PDF Multipágina", () => {
     expect(content).toMatch(/\/Count [2-9]/);
     // "ç" = octal \347 em WinAnsi/Latin-1
     expect(content).toContain("\\347");
+  });
+});
+
+describe("Máscaras de Formulário (UI)", () => {
+  it("formata CPF progressivamente e limita em 11 dígitos", () => {
+    expect(maskCpf("123")).toBe("123");
+    expect(maskCpf("123456")).toBe("123.456");
+    expect(maskCpf("123456789")).toBe("123.456.789");
+    expect(maskCpf("12345678901999")).toBe("123.456.789-01");
+  });
+
+  it("formata telefone brasileiro de 10 e 11 dígitos corretamente", () => {
+    expect(maskPhoneBR("")).toBe("");
+    expect(maskPhoneBR("11")).toBe("(11");
+    expect(maskPhoneBR("1133445566")).toBe("(11) 3344-5566");
+    expect(maskPhoneBR("1198877665599")).toBe("(11) 98877-6655");
+  });
+
+  it("formata número de cartão em blocos de 4 dígitos e validade MM/AA", () => {
+    expect(maskCardNumber("4532015112830366999")).toBe("4532 0151 1283 0366");
+    expect(maskCardNumber("453201")).toBe("4532 01");
+    expect(maskCardExpiry("12")).toBe("12");
+    expect(maskCardExpiry("122999")).toBe("12/29");
   });
 });
