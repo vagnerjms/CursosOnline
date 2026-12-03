@@ -9,6 +9,8 @@ import {
   FileText,
   ClipboardCheck,
   BookOpen,
+  Pencil,
+  Trash2,
 } from "lucide-react";
 import {
   COURSE_STATUS_META,
@@ -68,11 +70,30 @@ export function CourseEditorClient({
   reviewLogs,
 }: CourseEditorProps) {
   const router = useRouter();
-  const [tab, setTab] = useState<"CURRICULUM" | "CERTIFICATE" | "CURATION">(
-    "CURRICULUM"
-  );
+  const [tab, setTab] = useState<
+    "CURRICULUM" | "GENERAL" | "CERTIFICATE" | "CURATION"
+  >("CURRICULUM");
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  // Dados Gerais & Preço
+  const [courseTitle, setCourseTitle] = useState(course.title);
+  const [courseSubtitle, setCourseSubtitle] = useState(course.subtitle);
+  const [courseDescription, setCourseDescription] = useState(course.description);
+  const [courseSyllabus, setCourseSyllabus] = useState(course.syllabusSummary);
+  const [courseWorkload, setCourseWorkload] = useState(course.workloadHours);
+  const [coursePriceReais, setCoursePriceReais] = useState(
+    (course.priceCents / 100).toFixed(2).replace(".", ",")
+  );
+  const [allowAffiliates, setAllowAffiliates] = useState(course.allowAffiliates);
+
+  // Edição inline de módulo/aula
+  const [editingItem, setEditingItem] = useState<{
+    type: "MODULE" | "LESSON";
+    id: string;
+    title: string;
+    durationMinutes?: number;
+  } | null>(null);
 
   // Novo módulo
   const [newModTitle, setNewModTitle] = useState("");
@@ -163,6 +184,77 @@ export function CourseEditorClient({
     }
   }
 
+  async function saveGeneralSettings(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setMessage(null);
+    const parsedPrice = Math.round(
+      Number(coursePriceReais.replace(/\./g, "").replace(",", ".")) * 100
+    );
+    const res = await fetch("/api/instructor/courses", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        courseId: course.id,
+        title: courseTitle,
+        subtitle: courseSubtitle,
+        description: courseDescription,
+        syllabusSummary: courseSyllabus,
+        workloadHours: Number(courseWorkload),
+        priceCents: Number.isFinite(parsedPrice) ? parsedPrice : course.priceCents,
+        allowAffiliates,
+      }),
+    });
+    const data = await res.json();
+    setBusy(false);
+    if (!res.ok) {
+      setMessage(data.error || "Erro ao atualizar dados do curso.");
+      return;
+    }
+    setMessage(data.message || "Dados gerais do curso atualizados!");
+    router.refresh();
+  }
+
+  async function saveInlineEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingItem) return;
+    setBusy(true);
+    setMessage(null);
+    const res = await fetch(`/api/instructor/courses/${course.id}/content`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(editingItem),
+    });
+    const data = await res.json();
+    setBusy(false);
+    if (!res.ok) {
+      setMessage(data.error || "Erro ao salvar edição.");
+      return;
+    }
+    setEditingItem(null);
+    setMessage("Item atualizado com sucesso!");
+    router.refresh();
+  }
+
+  async function deleteContentItem(type: "MODULE" | "LESSON", id: string, label: string) {
+    if (!window.confirm(`Deseja realmente excluir "${label}"?`)) return;
+    setBusy(true);
+    setMessage(null);
+    const res = await fetch(`/api/instructor/courses/${course.id}/content`, {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ type, id }),
+    });
+    const data = await res.json();
+    setBusy(false);
+    if (!res.ok) {
+      setMessage(data.error || "Erro ao remover item.");
+      return;
+    }
+    setMessage("Item removido com sucesso!");
+    router.refresh();
+  }
+
   async function submitCuration() {
     setBusy(true);
     const res = await fetch("/api/instructor/courses", {
@@ -223,6 +315,7 @@ export function CourseEditorClient({
       <div className="mt-6 flex flex-wrap gap-2 border-b border-border-warm">
         {[
           { id: "CURRICULUM" as const, label: "Módulos, Aulas, PDFs & Quizzes" },
+          { id: "GENERAL" as const, label: "Dados Gerais & Preço" },
           { id: "CERTIFICATE" as const, label: "Personalizar Certificado" },
           {
             id: "CURATION" as const,
@@ -249,24 +342,129 @@ export function CourseEditorClient({
         <div className="mt-6 grid gap-6 lg:grid-cols-12">
           <div className="space-y-4 lg:col-span-7">
             <h2 className="text-xl font-semibold">Estrutura atual</h2>
+            {editingItem && (
+              <form
+                onSubmit={saveInlineEdit}
+                className="rounded-xl border border-gold bg-gold-soft/60 p-4 space-y-3"
+              >
+                <p className="text-xs font-semibold uppercase tracking-wider text-gold-dark">
+                  Editando {editingItem.type === "MODULE" ? "Módulo" : "Aula"}
+                </p>
+                <input
+                  required
+                  value={editingItem.title}
+                  onChange={(e) =>
+                    setEditingItem({ ...editingItem, title: e.target.value })
+                  }
+                  className="w-full rounded-md border border-border-warm bg-white px-3 py-2 text-sm text-oxford"
+                />
+                {editingItem.type === "LESSON" && (
+                  <div className="flex items-center gap-2">
+                    <label className="text-xs text-[#5A6577]">Duração (min):</label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={360}
+                      value={editingItem.durationMinutes ?? 20}
+                      onChange={(e) =>
+                        setEditingItem({
+                          ...editingItem,
+                          durationMinutes: Number(e.target.value),
+                        })
+                      }
+                      className="w-24 rounded-md border border-border-warm bg-white px-2.5 py-1.5 text-xs"
+                    />
+                  </div>
+                )}
+                <div className="flex items-center gap-2">
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="rounded-md bg-oxford px-3.5 py-1.5 text-xs font-semibold text-white"
+                  >
+                    Salvar alteração
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditingItem(null)}
+                    className="rounded-md border border-border-warm bg-white px-3.5 py-1.5 text-xs font-medium text-[#5A6577]"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              </form>
+            )}
             {modules.map((m) => (
               <div key={m.id} className="academic-card rounded-xl p-5">
-                <h3 className="font-serif text-lg font-semibold text-oxford">
-                  {m.title}
-                </h3>
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="font-serif text-lg font-semibold text-oxford">
+                    {m.title}
+                  </h3>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      title="Renomear módulo"
+                      onClick={() =>
+                        setEditingItem({
+                          type: "MODULE",
+                          id: m.id,
+                          title: m.title,
+                        })
+                      }
+                      className="rounded p-1 text-[#5A6577] hover:bg-ivory hover:text-oxford"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      title="Excluir módulo"
+                      disabled={busy}
+                      onClick={() => deleteContentItem("MODULE", m.id, m.title)}
+                      className="rounded p-1 text-[#5A6577] hover:bg-[#FDF2F2] hover:text-[#991B1B]"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
                 <ul className="mt-3 space-y-2 text-sm">
                   {m.lessons.map((l) => (
                     <li
                       key={l.id}
-                      className="flex items-center justify-between rounded-md bg-ivory px-3 py-2"
+                      className="flex items-center justify-between gap-2 rounded-md bg-ivory px-3 py-2"
                     >
                       <span className="inline-flex items-center gap-2 text-oxford">
-                        <BookOpen className="h-3.5 w-3.5 text-gold-dark" />
+                        <BookOpen className="h-3.5 w-3.5 shrink-0 text-gold-dark" />
                         {l.title}
                       </span>
-                      <span className="text-xs text-[#5A6577]">
-                        {l.durationMinutes} min · {l.resourcesCount} PDF(s)
-                      </span>
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs text-[#5A6577]">
+                          {l.durationMinutes} min · {l.resourcesCount} PDF(s)
+                        </span>
+                        <button
+                          type="button"
+                          title="Editar aula"
+                          onClick={() =>
+                            setEditingItem({
+                              type: "LESSON",
+                              id: l.id,
+                              title: l.title,
+                              durationMinutes: l.durationMinutes,
+                            })
+                          }
+                          className="rounded p-1 text-[#5A6577] hover:bg-white hover:text-oxford"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          title="Excluir aula"
+                          disabled={busy}
+                          onClick={() => deleteContentItem("LESSON", l.id, l.title)}
+                          className="rounded p-1 text-[#5A6577] hover:bg-[#FDF2F2] hover:text-[#991B1B]"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </li>
                   ))}
                 </ul>
@@ -522,6 +720,120 @@ export function CourseEditorClient({
             )}
           </div>
         </div>
+      )}
+
+      {/* ABA: DADOS GERAIS & PREÇO */}
+      {tab === "GENERAL" && (
+        <form
+          onSubmit={saveGeneralSettings}
+          className="academic-card mt-6 max-w-3xl space-y-4 rounded-xl p-6"
+        >
+          <div>
+            <h2 className="text-xl font-semibold">Dados Gerais, Ementa & Preço</h2>
+            {course.status === "PUBLISHED" && (
+              <p className="mt-1 rounded-md border border-[#F0D7A7] bg-[#FEF7E6] px-3 py-2 text-xs text-[#92540B]">
+                Este curso está publicado: alterações em <strong>preço</strong>,{" "}
+                <strong>carga horária</strong> ou <strong>ementa</strong> serão
+                encaminhadas para re-curadoria sem tirar o curso do ar.
+              </p>
+            )}
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-oxford">Título do curso</label>
+            <input
+              required
+              minLength={5}
+              value={courseTitle}
+              onChange={(e) => setCourseTitle(e.target.value)}
+              className="mt-1 w-full rounded-md border border-border-warm bg-ivory/60 px-3 py-2 text-sm text-oxford"
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-oxford">Subtítulo</label>
+            <input
+              required
+              minLength={10}
+              value={courseSubtitle}
+              onChange={(e) => setCourseSubtitle(e.target.value)}
+              className="mt-1 w-full rounded-md border border-border-warm bg-ivory/60 px-3 py-2 text-sm text-oxford"
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-oxford">Descrição completa</label>
+            <textarea
+              required
+              minLength={20}
+              rows={4}
+              value={courseDescription}
+              onChange={(e) => setCourseDescription(e.target.value)}
+              className="mt-1 w-full rounded-md border border-border-warm bg-ivory/60 px-3 py-2 text-sm text-oxford"
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-oxford">
+              Ementa resumida / objetivos de aprendizagem
+            </label>
+            <textarea
+              required
+              minLength={10}
+              rows={3}
+              value={courseSyllabus}
+              onChange={(e) => setCourseSyllabus(e.target.value)}
+              className="mt-1 w-full rounded-md border border-border-warm bg-ivory/60 px-3 py-2 text-sm text-oxford"
+            />
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label className="text-xs font-semibold text-oxford">
+                Preço (R$)
+              </label>
+              <input
+                required
+                value={coursePriceReais}
+                onChange={(e) => setCoursePriceReais(e.target.value)}
+                placeholder="497,00"
+                className="mt-1 w-full rounded-md border border-border-warm bg-ivory/60 px-3 py-2 text-sm text-oxford"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-oxford">
+                Carga horária certificada (horas)
+              </label>
+              <input
+                type="number"
+                required
+                min={1}
+                max={600}
+                value={courseWorkload}
+                onChange={(e) => setCourseWorkload(Number(e.target.value))}
+                className="mt-1 w-full rounded-md border border-border-warm bg-ivory/60 px-3 py-2 text-sm text-oxford"
+              />
+            </div>
+          </div>
+
+          <label className="flex items-center gap-2.5 text-sm text-oxford">
+            <input
+              type="checkbox"
+              checked={allowAffiliates}
+              onChange={(e) => setAllowAffiliates(e.target.checked)}
+              className="h-4 w-4 accent-oxford"
+            />
+            Permitir solicitações de revendedores (afiliados) para este curso
+          </label>
+
+          <button
+            type="submit"
+            disabled={busy}
+            className="rounded-md bg-oxford px-5 py-2.5 text-xs font-semibold text-white hover:bg-navy disabled:opacity-60"
+          >
+            {busy ? "Salvando..." : "Salvar dados gerais"}
+          </button>
+        </form>
       )}
 
       {/* ABA 2: PERSONALIZAÇÃO DO CERTIFICADO */}

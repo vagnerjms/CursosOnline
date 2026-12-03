@@ -226,3 +226,177 @@ export async function POST(
     );
   }
 }
+
+const patchContentSchema = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("MODULE"),
+    id: z.string().min(1),
+    title: z.string().trim().min(3).max(160),
+    description: z.string().trim().max(500).nullable().optional(),
+  }),
+  z.object({
+    type: z.literal("LESSON"),
+    id: z.string().min(1),
+    title: z.string().trim().min(3).max(160),
+    summary: z.string().trim().max(500).nullable().optional(),
+    durationMinutes: z.number().int().min(1).max(360).optional(),
+  }),
+]);
+
+const deleteContentSchema = z.object({
+  type: z.enum(["MODULE", "LESSON", "RESOURCE", "QUIZ_QUESTION"]),
+  id: z.string().min(1),
+});
+
+async function authorizeCourseEditor(courseId: string) {
+  const user = await getSessionUser();
+  if (!user) return { error: "Não autenticado.", status: 401 as const };
+
+  const course = await prisma.course.findUnique({
+    where: { id: courseId },
+    include: {
+      instructor: true,
+      modules: {
+        include: {
+          lessons: { include: { resources: { select: { id: true } } } },
+          quiz: { include: { questions: { select: { id: true } } } },
+        },
+      },
+    },
+  });
+
+  if (!course) return { error: "Curso não encontrado.", status: 404 as const };
+  if (course.instructor.userId !== user.id && !user.roles.includes("ADMIN")) {
+    return { error: "Sem permissão.", status: 403 as const };
+  }
+
+  return { user, course };
+}
+
+export async function PATCH(
+  req: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  try {
+    const { id: courseId } = await context.params;
+    const auth = await authorizeCourseEditor(courseId);
+    if ("error" in auth) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status });
+    }
+
+    const parsed = patchContentSchema.safeParse(await req.json());
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message || "Dados inválidos." },
+        { status: 400 }
+      );
+    }
+
+    const body = parsed.data;
+    if (body.type === "MODULE") {
+      const owns = auth.course.modules.some((m) => m.id === body.id);
+      if (!owns) {
+        return NextResponse.json({ error: "Módulo não pertence a este curso." }, { status: 403 });
+      }
+      const updated = await prisma.module.update({
+        where: { id: body.id },
+        data: {
+          title: body.title,
+          ...(body.description !== undefined ? { description: body.description } : {}),
+        },
+      });
+      return NextResponse.json({ ok: true, module: updated });
+    }
+
+    const ownsLesson = auth.course.modules.some((m) =>
+      m.lessons.some((l) => l.id === body.id)
+    );
+    if (!ownsLesson) {
+      return NextResponse.json({ error: "Aula não pertence a este curso." }, { status: 403 });
+    }
+
+    const updated = await prisma.lesson.update({
+      where: { id: body.id },
+      data: {
+        title: body.title,
+        ...(body.summary !== undefined ? { summary: body.summary } : {}),
+        ...(body.durationMinutes !== undefined
+          ? { durationMinutes: body.durationMinutes }
+          : {}),
+      },
+    });
+    return NextResponse.json({ ok: true, lesson: updated });
+  } catch (err) {
+    console.error("Patch course content error:", err);
+    return NextResponse.json(
+      { error: "Falha ao editar conteúdo." },
+      { status: 500 }
+    );
+  }
+}
+
+export async function DELETE(
+  req: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  try {
+    const { id: courseId } = await context.params;
+    const auth = await authorizeCourseEditor(courseId);
+    if ("error" in auth) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status });
+    }
+
+    const parsed = deleteContentSchema.safeParse(await req.json());
+    if (!parsed.success) {
+      return NextResponse.json({ error: "Parâmetros inválidos." }, { status: 400 });
+    }
+
+    const { type, id } = parsed.data;
+
+    if (type === "MODULE") {
+      const owns = auth.course.modules.some((m) => m.id === id);
+      if (!owns) {
+        return NextResponse.json({ error: "Módulo inválido." }, { status: 403 });
+      }
+      await prisma.module.delete({ where: { id } });
+      return NextResponse.json({ ok: true });
+    }
+
+    if (type === "LESSON") {
+      const owns = auth.course.modules.some((m) =>
+        m.lessons.some((l) => l.id === id)
+      );
+      if (!owns) {
+        return NextResponse.json({ error: "Aula inválida." }, { status: 403 });
+      }
+      await prisma.lesson.delete({ where: { id } });
+      return NextResponse.json({ ok: true });
+    }
+
+    if (type === "RESOURCE") {
+      const owns = auth.course.modules.some((m) =>
+        m.lessons.some((l) => l.resources.some((r) => r.id === id))
+      );
+      if (!owns) {
+        return NextResponse.json({ error: "Material inválido." }, { status: 403 });
+      }
+      await prisma.lessonResource.delete({ where: { id } });
+      return NextResponse.json({ ok: true });
+    }
+
+    const ownsQuestion = auth.course.modules.some((m) =>
+      m.quiz?.questions.some((q) => q.id === id)
+    );
+    if (!ownsQuestion) {
+      return NextResponse.json({ error: "Questão inválida." }, { status: 403 });
+    }
+    await prisma.quizQuestion.delete({ where: { id } });
+    return NextResponse.json({ ok: true });
+  } catch (err) {
+    console.error("Delete course content error:", err);
+    return NextResponse.json(
+      { error: "Falha ao remover item do curso." },
+      { status: 500 }
+    );
+  }
+}
