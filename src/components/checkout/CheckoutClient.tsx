@@ -641,4 +641,3 @@ export function CheckoutClient({
     </div>
   );
 }
-              
