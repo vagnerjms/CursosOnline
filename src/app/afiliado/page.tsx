@@ -81,6 +81,10 @@ export default async function AffiliateDashboardPage() {
     .filter((e) => e.status === "AVAILABLE")
     .reduce((sum, e) => sum + e.amountCents, 0);
 
+  const pendingCents = ledgerEntries
+    .filter((e) => e.status === "PENDING")
+    .reduce((sum, e) => sum + e.amountCents, 0);
+
   const totalEarnedCents = ledgerEntries
     .filter((e) => e.status !== "CANCELED")
     .reduce((sum, e) => sum + e.amountCents, 0);
@@ -102,6 +106,7 @@ export default async function AffiliateDashboardPage() {
           totalClicks,
           totalSales,
           availableCents,
+          pendingCents,
           totalEarnedCents,
         }}
         affiliations={affiliations.map((a) => ({
@@ -135,6 +140,7 @@ export default async function AffiliateDashboardPage() {
           shareBps: l.shareBps,
           amountCents: l.amountCents,
           status: l.status,
+          availableAt: l.availableAt.toISOString(),
           createdAt: l.createdAt.toISOString(),
           orderNumber: l.order.orderNumber,
           courseTitle: l.order.course.title,

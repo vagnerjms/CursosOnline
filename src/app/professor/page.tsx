@@ -96,6 +96,10 @@ export default async function ProfessorDashboardPage() {
     .filter((e) => e.status === "AVAILABLE")
     .reduce((sum, e) => sum + e.amountCents, 0);
 
+  const pendingCents = ledgerEntries
+    .filter((e) => e.status === "PENDING")
+    .reduce((sum, e) => sum + e.amountCents, 0);
+
   const totalPaidOutCents = payouts.reduce((sum, p) => sum + p.amountCents, 0);
   const totalStudents = profile.courses.reduce(
     (sum, c) => sum + c._count.enrollments,
@@ -115,6 +119,7 @@ export default async function ProfessorDashboardPage() {
           coursesCount: profile.courses.length,
           studentsCount: totalStudents,
           availableCents,
+          pendingCents,
           totalPaidOutCents,
         }}
         courses={profile.courses.map((c) => ({
@@ -150,6 +155,7 @@ export default async function ProfessorDashboardPage() {
           shareBps: l.shareBps,
           amountCents: l.amountCents,
           status: l.status,
+          availableAt: l.availableAt.toISOString(),
           createdAt: l.createdAt.toISOString(),
           orderNumber: l.order.orderNumber,
           studentName: l.order.student.name,

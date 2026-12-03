@@ -27,6 +27,7 @@ interface AffiliateDashboardProps {
     totalClicks: number;
     totalSales: number;
     availableCents: number;
+    pendingCents: number;
     totalEarnedCents: number;
   };
   affiliations: Array<{
@@ -57,6 +58,7 @@ interface AffiliateDashboardProps {
     shareBps: number;
     amountCents: number;
     status: string;
+    availableAt: string;
     createdAt: string;
     orderNumber: string;
     courseTitle: string;
@@ -191,6 +193,11 @@ export function AffiliateDashboardClient({
           <p className="mt-2 font-serif text-3xl font-semibold text-[#166534]">
             {formatBRL(stats.availableCents)}
           </p>
+          {stats.pendingCents > 0 && (
+            <p className="mt-1 text-xs font-medium text-[#92540B]">
+              Em retenção (a liberar): {formatBRL(stats.pendingCents)}
+            </p>
+          )}
         </div>
       </div>
 
@@ -446,6 +453,11 @@ export function AffiliateDashboardClient({
                             ? "Estornado"
                             : "Disponível"}
                         </Badge>
+                        {row.status === "PENDING" && (
+                          <p className="mt-1 text-[11px] text-[#5A6577]">
+                            Libera em {formatDateBR(row.availableAt)}
+                          </p>
+                        )}
                       </td>
                       <td
                         className={`px-5 py-3 text-right font-semibold ${

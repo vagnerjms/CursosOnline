@@ -37,6 +37,7 @@ interface InstructorDashboardProps {
     coursesCount: number;
     studentsCount: number;
     availableCents: number;
+    pendingCents: number;
     totalPaidOutCents: number;
   };
   courses: Array<{
@@ -72,6 +73,7 @@ interface InstructorDashboardProps {
     shareBps: number;
     amountCents: number;
     status: string;
+    availableAt: string;
     createdAt: string;
     orderNumber: string;
     studentName: string;
@@ -321,6 +323,11 @@ export function InstructorDashboardClient({
           <p className="mt-2 font-serif text-3xl font-semibold text-[#166534]">
             {formatBRL(stats.availableCents)}
           </p>
+          {stats.pendingCents > 0 && (
+            <p className="mt-1 text-xs font-medium text-[#92540B]">
+              Em retenção (a liberar): {formatBRL(stats.pendingCents)}
+            </p>
+          )}
         </div>
         <div className="academic-card rounded-xl p-5">
           <div className="flex items-center justify-between text-xs text-[#5A6577]">
@@ -863,6 +870,11 @@ export function InstructorDashboardClient({
                             ? "Estornado"
                             : "Disponível"}
                         </Badge>
+                        {row.status === "PENDING" && (
+                          <p className="mt-1 text-[11px] text-[#5A6577]">
+                            Libera em {formatDateBR(row.availableAt)}
+                          </p>
+                        )}
                       </td>
                       <td
                         className={`px-5 py-3 text-right font-semibold ${

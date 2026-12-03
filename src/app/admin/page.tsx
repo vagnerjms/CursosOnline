@@ -2,7 +2,27 @@ import type { Metadata } from "next";
 import { prisma } from "@/lib/db";
 import { requireRole } from "@/lib/auth/session";
 import { getPlatformSettings } from "@/lib/services/order";
+import { formatBRL } from "@/lib/domain/constants";
 import { AdminDashboardClient } from "@/components/admin/AdminDashboardClient";
+
+const CHANGE_FIELD_LABELS: Record<string, string> = {
+  priceCents: "Preço do curso",
+  workloadHours: "Carga horária",
+  minQuizScore: "Nota mínima",
+  syllabusSummary: "Ementa resumida",
+  certTitleOverride: "Título no certificado",
+  certDescriptionText: "Texto do certificado",
+  certSignatureName: "Assinatura",
+  certSignatureRole: "Cargo na assinatura",
+};
+
+function formatChangeFieldValue(key: string, value: unknown): string {
+  if (value === null || value === undefined || value === "") return "—";
+  if (key === "priceCents" && typeof value === "number") return formatBRL(value);
+  if (key === "workloadHours" && typeof value === "number") return `${value}h`;
+  if (key === "minQuizScore" && typeof value === "number") return `${value}%`;
+  return String(value);
+}
 
 export const metadata: Metadata = {
   title: "Painel Administrativo",
@@ -106,7 +126,20 @@ export default async function AdminDashboardPage() {
     prisma.courseChangeRequest.findMany({
       where: { status: "PENDING" },
       include: {
-        course: { select: { id: true, title: true } },
+        course: {
+          select: {
+            id: true,
+            title: true,
+            priceCents: true,
+            workloadHours: true,
+            minQuizScore: true,
+            syllabusSummary: true,
+            certTitleOverride: true,
+            certDescriptionText: true,
+            certSignatureName: true,
+            certSignatureRole: true,
+          },
+        },
         requestedBy: { select: { name: true } },
       },
       orderBy: { createdAt: "desc" },
@@ -185,14 +218,32 @@ export default async function AdminDashboardPage() {
           affiliateAttributionModel: settings.affiliateAttributionModel,
           affiliateCookieDays: settings.affiliateCookieDays,
         }}
-        changeRequests={changeRequests.map((cr) => ({
-          id: cr.id,
-          courseId: cr.course.id,
-          courseTitle: cr.course.title,
-          requestedByName: cr.requestedBy.name,
-          summary: cr.summary,
-          createdAt: cr.createdAt.toISOString(),
-        }))}
+        changeRequests={changeRequests.map((cr) => {
+          let diffs: Array<{ label: string; from: string; to: string }> = [];
+          try {
+            const proposed = JSON.parse(cr.proposedDataJson) as Record<
+              string,
+              unknown
+            >;
+            const currentObj = cr.course as unknown as Record<string, unknown>;
+            diffs = Object.entries(proposed).map(([key, nextVal]) => ({
+              label: CHANGE_FIELD_LABELS[key] || key,
+              from: formatChangeFieldValue(key, currentObj[key]),
+              to: formatChangeFieldValue(key, nextVal),
+            }));
+          } catch {
+            diffs = [];
+          }
+          return {
+            id: cr.id,
+            courseId: cr.course.id,
+            courseTitle: cr.course.title,
+            requestedByName: cr.requestedBy.name,
+            summary: cr.summary,
+            diffs,
+            createdAt: cr.createdAt.toISOString(),
+          };
+        })}
         courses={sortedCourses.map((c) => ({
           id: c.id,
           slug: c.slug,
@@ -240,6 +291,7 @@ export default async function AdminDashboardPage() {
           paymentMethod: o.paymentMethod,
           installments: o.installments,
           netAmountCents: o.netAmountCents,
+          totalChargedCents: o.totalChargedCents,
           status: o.status,
           affiliateCode: o.affiliation?.trackingCode ?? null,
           createdAt: o.createdAt.toISOString(),

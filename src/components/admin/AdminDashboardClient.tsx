@@ -53,6 +53,7 @@ interface AdminProps {
     courseTitle: string;
     requestedByName: string;
     summary: string;
+    diffs: Array<{ label: string; from: string; to: string }>;
     createdAt: string;
   }>;
   courses: Array<{
@@ -102,6 +103,7 @@ interface AdminProps {
     paymentMethod: string;
     installments: number;
     netAmountCents: number;
+    totalChargedCents?: number;
     status: string;
     affiliateCode: string | null;
     createdAt: string;
@@ -151,8 +153,9 @@ export function AdminDashboardClient({
   const [banner, setBanner] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  // Feedback por curso na curadoria
+  // Feedback por curso na curadoria e parecer de alterações pós-publicação
   const [feedbackMap, setFeedbackMap] = useState<Record<string, string>>({});
+  const [changeNoteMap, setChangeNoteMap] = useState<Record<string, string>>({});
 
   // Split Global
   const [dp, setDp] = useState(settings.directPlatformBps / 100);
@@ -167,13 +170,39 @@ export function AdminDashboardClient({
   );
   const [cookieDays, setCookieDays] = useState(settings.affiliateCookieDays);
 
-  // Split por Curso
-  const [selectedCourseId, setSelectedCourseId] = useState(courses[0]?.id || "");
-  const [cdp, setCdp] = useState(20);
-  const [cdi, setCdi] = useState(80);
-  const [cap, setCap] = useState(15);
-  const [cai, setCai] = useState(65);
-  const [cas, setCas] = useState(20);
+  // Split por Curso (inicializado e sincronizado com o curso selecionado)
+  const initialCourse = courses[0];
+  const [selectedCourseId, setSelectedCourseId] = useState(
+    initialCourse?.id || ""
+  );
+  const [cdp, setCdp] = useState(
+    (initialCourse?.directPlatformBps ?? settings.directPlatformBps) / 100
+  );
+  const [cdi, setCdi] = useState(
+    (initialCourse?.directInstructorBps ?? settings.directInstructorBps) / 100
+  );
+  const [cap, setCap] = useState(
+    (initialCourse?.affiliatePlatformBps ?? settings.affiliatePlatformBps) / 100
+  );
+  const [cai, setCai] = useState(
+    (initialCourse?.affiliateInstructorBps ?? settings.affiliateInstructorBps) /
+      100
+  );
+  const [cas, setCas] = useState(
+    (initialCourse?.affiliateShareBps ?? settings.affiliateShareBps) / 100
+  );
+
+  function handleSelectCourseForSplit(courseId: string) {
+    setSelectedCourseId(courseId);
+    const target = courses.find((c) => c.id === courseId);
+    setCdp((target?.directPlatformBps ?? settings.directPlatformBps) / 100);
+    setCdi((target?.directInstructorBps ?? settings.directInstructorBps) / 100);
+    setCap((target?.affiliatePlatformBps ?? settings.affiliatePlatformBps) / 100);
+    setCai(
+      (target?.affiliateInstructorBps ?? settings.affiliateInstructorBps) / 100
+    );
+    setCas((target?.affiliateShareBps ?? settings.affiliateShareBps) / 100);
+  }
 
   // Novo Cupom
   const [couponCode, setCouponCode] = useState("");
@@ -221,6 +250,7 @@ export function AdminDashboardClient({
   ) {
     setBusyId(requestId);
     setBanner(null);
+    const customNote = (changeNoteMap[requestId] || "").trim();
     const res = await fetch("/api/admin/change-requests", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -228,9 +258,10 @@ export function AdminDashboardClient({
         requestId,
         decision,
         reviewNote:
-          decision === "APPROVED"
+          customNote ||
+          (decision === "APPROVED"
             ? "Alterações críticas validadas e aplicadas ao curso publicado."
-            : "Alterações críticas não aprovadas pela curadoria.",
+            : "Alterações críticas não aprovadas pela curadoria."),
       }),
     });
     const data = await res.json();
@@ -300,6 +331,36 @@ export function AdminDashboardClient({
         : data.error || "Erro ao salvar split por curso."
     );
     if (res.ok) router.refresh();
+  }
+
+  async function resetCourseSplitToGlobal() {
+    if (!selectedCourseId) return;
+    setBusyId("course-split");
+    setBanner(null);
+    const res = await fetch("/api/admin/splits", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        scope: "COURSE",
+        courseId: selectedCourseId,
+        resetToGlobal: true,
+      }),
+    });
+    const data = await res.json();
+    setBusyId(null);
+    setBanner(
+      res.ok
+        ? "Curso restaurado para herdar o padrão global de split!"
+        : data.error || "Erro ao restaurar split."
+    );
+    if (res.ok) {
+      setCdp(settings.directPlatformBps / 100);
+      setCdi(settings.directInstructorBps / 100);
+      setCap(settings.affiliatePlatformBps / 100);
+      setCai(settings.affiliateInstructorBps / 100);
+      setCas(settings.affiliateShareBps / 100);
+      router.refresh();
+    }
   }
 
   async function reviewAffiliation(
@@ -478,36 +539,72 @@ export function AdminDashboardClient({
                 {changeRequests.map((cr) => (
                   <div
                     key={cr.id}
-                    className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-border-warm bg-paper p-4"
+                    className="space-y-3 rounded-lg border border-border-warm bg-paper p-4"
                   >
-                    <div>
-                      <p className="text-sm font-semibold text-oxford">
-                        {cr.courseTitle}
-                      </p>
-                      <p className="mt-0.5 text-xs text-[#5A6577]">
-                        Solicitado por <strong>{cr.requestedByName}</strong> em{" "}
-                        {formatDateBR(cr.createdAt)} · Campos:{" "}
-                        <strong>{cr.summary}</strong>
-                      </p>
+                    <div className="flex flex-wrap items-start justify-between gap-4">
+                      <div>
+                        <p className="text-sm font-semibold text-oxford">
+                          {cr.courseTitle}
+                        </p>
+                        <p className="mt-0.5 text-xs text-[#5A6577]">
+                          Solicitado por <strong>{cr.requestedByName}</strong> em{" "}
+                          {formatDateBR(cr.createdAt)} · Campos:{" "}
+                          <strong>{cr.summary}</strong>
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={busyId === cr.id}
+                          onClick={() => handleChangeRequest(cr.id, "APPROVED")}
+                          className="rounded-md bg-[#166534] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#14532D]"
+                        >
+                          Aprovar alterações
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busyId === cr.id}
+                          onClick={() => handleChangeRequest(cr.id, "REJECTED")}
+                          className="rounded-md border border-[#F3C6C6] bg-[#FDF2F2] px-3 py-1.5 text-xs font-semibold text-[#991B1B]"
+                        >
+                          Recusar
+                        </button>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        disabled={busyId === cr.id}
-                        onClick={() => handleChangeRequest(cr.id, "APPROVED")}
-                        className="rounded-md bg-[#166534] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#14532D]"
-                      >
-                        Aprovar alterações
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busyId === cr.id}
-                        onClick={() => handleChangeRequest(cr.id, "REJECTED")}
-                        className="rounded-md border border-[#F3C6C6] bg-[#FDF2F2] px-3 py-1.5 text-xs font-semibold text-[#991B1B]"
-                      >
-                        Recusar
-                      </button>
-                    </div>
+
+                    {cr.diffs.length > 0 && (
+                      <div className="rounded-md border border-border-warm bg-ivory/70 divide-y divide-border-warm text-xs">
+                        {cr.diffs.map((d, idx) => (
+                          <div
+                            key={idx}
+                            className="grid gap-2 px-3 py-2 sm:grid-cols-12"
+                          >
+                            <span className="font-semibold text-oxford sm:col-span-3">
+                              {d.label}
+                            </span>
+                            <span className="text-[#991B1B] line-through sm:col-span-4 break-words">
+                              {d.from}
+                            </span>
+                            <span className="font-medium text-[#166534] sm:col-span-5 break-words">
+                              → {d.to}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    <input
+                      type="text"
+                      value={changeNoteMap[cr.id] || ""}
+                      onChange={(e) =>
+                        setChangeNoteMap((prev) => ({
+                          ...prev,
+                          [cr.id]: e.target.value,
+                        }))
+                      }
+                      placeholder="Parecer opcional para o professor (enviado por e-mail)..."
+                      className="w-full rounded-md border border-border-warm bg-ivory/60 px-3 py-1.5 text-xs text-oxford"
+                    />
                   </div>
                 ))}
               </div>
@@ -771,7 +868,7 @@ export function AdminDashboardClient({
               </label>
               <select
                 value={selectedCourseId}
-                onChange={(e) => setSelectedCourseId(e.target.value)}
+                onChange={(e) => handleSelectCourseForSplit(e.target.value)}
                 className="mt-1 w-full rounded-md border border-border-warm bg-ivory/60 px-3 py-2 text-sm"
               >
                 {courses.map((c) => (
@@ -833,13 +930,23 @@ export function AdminDashboardClient({
                 />
               </div>
             </div>
-            <button
-              type="submit"
-              disabled={busyId === "course-split"}
-              className="rounded-md bg-oxford px-5 py-2.5 text-xs font-semibold text-white hover:bg-navy"
-            >
-              Aplicar split específico no curso
-            </button>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="submit"
+                disabled={busyId === "course-split"}
+                className="rounded-md bg-oxford px-5 py-2.5 text-xs font-semibold text-white hover:bg-navy"
+              >
+                Aplicar split específico no curso
+              </button>
+              <button
+                type="button"
+                disabled={busyId === "course-split" || !selectedCourseId}
+                onClick={resetCourseSplitToGlobal}
+                className="rounded-md border border-border-warm bg-ivory px-4 py-2.5 text-xs font-semibold text-oxford hover:border-oxford"
+              >
+                Restaurar padrão global
+              </button>
+            </div>
           </form>
         </div>
       )}
@@ -1143,7 +1250,8 @@ export function AdminDashboardClient({
                           tone={
                             o.status === "PAID"
                               ? "emerald"
-                              : o.status === "REFUNDED"
+                              : o.status === "REFUNDED" ||
+                                o.status === "CHARGEBACK"
                               ? "rose"
                               : "amber"
                           }
@@ -1154,7 +1262,11 @@ export function AdminDashboardClient({
                       </td>
                       <td className="px-5 py-3 text-right">
                         <p className="font-semibold text-oxford">
-                          {formatBRL(o.netAmountCents)}
+                          {formatBRL(
+                            o.totalChargedCents && o.totalChargedCents > 0
+                              ? o.totalChargedCents
+                              : o.netAmountCents
+                          )}
                         </p>
                         {o.status === "PAID" && (
                           <button
