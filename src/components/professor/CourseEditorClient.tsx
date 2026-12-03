@@ -47,12 +47,14 @@ interface CourseEditorProps {
       title: string;
       durationMinutes: number;
       resourcesCount: number;
+      resources: Array<{ id: string; title: string; fileName: string }>;
     }>;
     quiz: {
       id: string;
       title: string;
       passingScore: number;
       questionsCount: number;
+      questions: Array<{ id: string; prompt: string }>;
     } | null;
   }>;
   reviewLogs: Array<{
@@ -87,12 +89,17 @@ export function CourseEditorClient({
   );
   const [allowAffiliates, setAllowAffiliates] = useState(course.allowAffiliates);
 
-  // Edição inline de módulo/aula
+  // Edição inline e confirmação inline de exclusão
   const [editingItem, setEditingItem] = useState<{
     type: "MODULE" | "LESSON";
     id: string;
     title: string;
     durationMinutes?: number;
+  } | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<{
+    type: "MODULE" | "LESSON" | "RESOURCE" | "QUIZ_QUESTION";
+    id: string;
+    label: string;
   } | null>(null);
 
   // Novo módulo
@@ -236,14 +243,14 @@ export function CourseEditorClient({
     router.refresh();
   }
 
-  async function deleteContentItem(type: "MODULE" | "LESSON", id: string, label: string) {
-    if (!window.confirm(`Deseja realmente excluir "${label}"?`)) return;
+  async function confirmDeleteItem() {
+    if (!pendingDelete) return;
     setBusy(true);
     setMessage(null);
     const res = await fetch(`/api/instructor/courses/${course.id}/content`, {
       method: "DELETE",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ type, id }),
+      body: JSON.stringify({ type: pendingDelete.type, id: pendingDelete.id }),
     });
     const data = await res.json();
     setBusy(false);
@@ -251,6 +258,7 @@ export function CourseEditorClient({
       setMessage(data.error || "Erro ao remover item.");
       return;
     }
+    setPendingDelete(null);
     setMessage("Item removido com sucesso!");
     router.refresh();
   }
@@ -342,6 +350,31 @@ export function CourseEditorClient({
         <div className="mt-6 grid gap-6 lg:grid-cols-12">
           <div className="space-y-4 lg:col-span-7">
             <h2 className="text-xl font-semibold">Estrutura atual</h2>
+            {pendingDelete && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#F3C6C6] bg-[#FDF2F2] px-4 py-3 text-xs text-[#991B1B]">
+                <span>
+                  Confirmar exclusão de <strong>{pendingDelete.label}</strong>?
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={confirmDeleteItem}
+                    className="rounded bg-[#991B1B] px-3 py-1 font-semibold text-white hover:bg-[#7F1D1D] disabled:opacity-50"
+                  >
+                    {busy ? "Removendo..." : "Sim, excluir"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => setPendingDelete(null)}
+                    className="rounded border border-[#F3C6C6] bg-white px-3 py-1 font-medium text-[#5A6577]"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              </div>
+            )}
             {editingItem && (
               <form
                 onSubmit={saveInlineEdit}
@@ -419,7 +452,13 @@ export function CourseEditorClient({
                       type="button"
                       title="Excluir módulo"
                       disabled={busy}
-                      onClick={() => deleteContentItem("MODULE", m.id, m.title)}
+                      onClick={() =>
+                        setPendingDelete({
+                          type: "MODULE",
+                          id: m.id,
+                          label: m.title,
+                        })
+                      }
                       className="rounded p-1 text-[#5A6577] hover:bg-[#FDF2F2] hover:text-[#991B1B]"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
@@ -430,50 +469,119 @@ export function CourseEditorClient({
                   {m.lessons.map((l) => (
                     <li
                       key={l.id}
-                      className="flex items-center justify-between gap-2 rounded-md bg-ivory px-3 py-2"
+                      className="rounded-md bg-ivory px-3 py-2 space-y-1.5"
                     >
-                      <span className="inline-flex items-center gap-2 text-oxford">
-                        <BookOpen className="h-3.5 w-3.5 shrink-0 text-gold-dark" />
-                        {l.title}
-                      </span>
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs text-[#5A6577]">
-                          {l.durationMinutes} min · {l.resourcesCount} PDF(s)
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-2 text-oxford">
+                          <BookOpen className="h-3.5 w-3.5 shrink-0 text-gold-dark" />
+                          {l.title}
                         </span>
-                        <button
-                          type="button"
-                          title="Editar aula"
-                          onClick={() =>
-                            setEditingItem({
-                              type: "LESSON",
-                              id: l.id,
-                              title: l.title,
-                              durationMinutes: l.durationMinutes,
-                            })
-                          }
-                          className="rounded p-1 text-[#5A6577] hover:bg-white hover:text-oxford"
-                        >
-                          <Pencil className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          title="Excluir aula"
-                          disabled={busy}
-                          onClick={() => deleteContentItem("LESSON", l.id, l.title)}
-                          className="rounded p-1 text-[#5A6577] hover:bg-[#FDF2F2] hover:text-[#991B1B]"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs text-[#5A6577]">
+                            {l.durationMinutes} min · {l.resourcesCount} PDF(s)
+                          </span>
+                          <button
+                            type="button"
+                            title="Editar aula"
+                            onClick={() =>
+                              setEditingItem({
+                                type: "LESSON",
+                                id: l.id,
+                                title: l.title,
+                                durationMinutes: l.durationMinutes,
+                              })
+                            }
+                            className="rounded p-1 text-[#5A6577] hover:bg-white hover:text-oxford"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            title="Excluir aula"
+                            disabled={busy}
+                            onClick={() =>
+                              setPendingDelete({
+                                type: "LESSON",
+                                id: l.id,
+                                label: l.title,
+                              })
+                            }
+                            className="rounded p-1 text-[#5A6577] hover:bg-[#FDF2F2] hover:text-[#991B1B]"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
                       </div>
+                      {l.resources.length > 0 && (
+                        <ul className="space-y-1 pl-5">
+                          {l.resources.map((res) => (
+                            <li
+                              key={res.id}
+                              className="flex items-center justify-between gap-2 text-xs text-[#5A6577]"
+                            >
+                              <span className="inline-flex items-center gap-1.5 truncate">
+                                <FileText className="h-3 w-3 shrink-0 text-gold-dark" />
+                                {res.title}
+                              </span>
+                              <button
+                                type="button"
+                                title="Excluir PDF"
+                                disabled={busy}
+                                onClick={() =>
+                                  setPendingDelete({
+                                    type: "RESOURCE",
+                                    id: res.id,
+                                    label: `PDF "${res.title}"`,
+                                  })
+                                }
+                                className="rounded p-0.5 text-[#5A6577] hover:text-[#991B1B]"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
                     </li>
                   ))}
                 </ul>
                 {m.quiz && (
-                  <p className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-gold-dark">
-                    <ClipboardCheck className="h-4 w-4" />
-                    {m.quiz.title} ({m.quiz.questionsCount} questões · mínima{" "}
-                    {m.quiz.passingScore}%)
-                  </p>
+                  <div className="mt-3 rounded-md border border-border-warm bg-[#FAF8F3] p-3">
+                    <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-gold-dark">
+                      <ClipboardCheck className="h-4 w-4" />
+                      {m.quiz.title} ({m.quiz.questionsCount} questões · mínima{" "}
+                      {m.quiz.passingScore}%)
+                    </p>
+                    {m.quiz.questions.length > 0 && (
+                      <ul className="mt-2 space-y-1.5 text-xs text-[#475569]">
+                        {m.quiz.questions.map((q, idx) => (
+                          <li
+                            key={q.id}
+                            className="flex items-start justify-between gap-2"
+                          >
+                            <span className="line-clamp-2">
+                              {idx + 1}. {q.prompt}
+                            </span>
+                            <button
+                              type="button"
+                              title="Excluir questão"
+                              disabled={busy}
+                              onClick={() =>
+                                setPendingDelete({
+                                  type: "QUIZ_QUESTION",
+                                  id: q.id,
+                                  label: `Questão ${idx + 1}`,
+                                })
+                              }
+                              className="shrink-0 rounded p-0.5 text-[#5A6577] hover:text-[#991B1B]"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
                 )}
               </div>
             ))}

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Menu,
   X,
@@ -31,6 +31,25 @@ export function SiteHeaderClient({ user }: { user: SessionUser | null }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    function handleOutsideClick(e: MouseEvent) {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    }
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") setMenuOpen(false);
+    }
+    document.addEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [menuOpen]);
 
   async function handleLogout() {
     setLoggingOut(true);
@@ -42,10 +61,11 @@ export function SiteHeaderClient({ user }: { user: SessionUser | null }) {
     setLoggingOut(false);
   }
 
+  // Mesma prioridade do login: ADMIN > INSTRUCTOR > AFFILIATE > STUDENT
   const workspaces = user
     ? [
-        ...(user.roles.includes("STUDENT")
-          ? [{ href: "/aluno", label: "Área do Aluno", icon: BookOpen }]
+        ...(user.roles.includes("ADMIN")
+          ? [{ href: "/admin", label: "Administração", icon: ShieldCheck }]
           : []),
         ...(user.roles.includes("INSTRUCTOR")
           ? [{ href: "/professor", label: "Painel Docente", icon: Briefcase }]
@@ -53,8 +73,8 @@ export function SiteHeaderClient({ user }: { user: SessionUser | null }) {
         ...(user.roles.includes("AFFILIATE")
           ? [{ href: "/afiliado", label: "Painel Revendedor", icon: Share2 }]
           : []),
-        ...(user.roles.includes("ADMIN")
-          ? [{ href: "/admin", label: "Administração", icon: ShieldCheck }]
+        ...(user.roles.includes("STUDENT")
+          ? [{ href: "/aluno", label: "Área do Aluno", icon: BookOpen }]
           : []),
       ]
     : [];
@@ -119,7 +139,7 @@ export function SiteHeaderClient({ user }: { user: SessionUser | null }) {
               </Link>
             </>
           ) : (
-            <div className="relative flex items-center gap-2">
+            <div ref={menuRef} className="relative flex items-center gap-2">
               {workspaces[0] && (
                 <Link
                   href={workspaces[0].href}
@@ -130,6 +150,8 @@ export function SiteHeaderClient({ user }: { user: SessionUser | null }) {
               )}
               <button
                 type="button"
+                aria-expanded={menuOpen}
+                aria-haspopup="menu"
                 onClick={() => setMenuOpen((o) => !o)}
                 className="flex items-center gap-2 rounded-md bg-oxford px-3.5 py-2 text-sm font-medium text-white hover:bg-navy transition-colors"
               >
@@ -139,8 +161,8 @@ export function SiteHeaderClient({ user }: { user: SessionUser | null }) {
 
               {menuOpen && (
                 <div
+                  role="menu"
                   className="absolute right-0 top-12 w-64 rounded-lg border border-border-warm bg-paper p-2 shadow-xl"
-                  onMouseLeave={() => setMenuOpen(false)}
                 >
                   <div className="border-b border-border-warm px-3 py-2.5">
                     <p className="text-sm font-semibold text-oxford truncate">

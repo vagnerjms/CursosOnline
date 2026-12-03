@@ -93,6 +93,11 @@ export default async function ProfessorCourseEditorPage({
             title: l.title,
             durationMinutes: l.durationMinutes,
             resourcesCount: l.resources.length,
+            resources: l.resources.map((r) => ({
+              id: r.id,
+              title: r.title,
+              fileName: r.fileName,
+            })),
           })),
           quiz: m.quiz
             ? {
@@ -100,6 +105,10 @@ export default async function ProfessorCourseEditorPage({
                 title: m.quiz.title,
                 passingScore: m.quiz.passingScore,
                 questionsCount: m.quiz.questions.length,
+                questions: m.quiz.questions.map((q) => ({
+                  id: q.id,
+                  prompt: q.prompt,
+                })),
               }
             : null,
         }))}
