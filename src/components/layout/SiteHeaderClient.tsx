@@ -13,6 +13,7 @@ import {
   Share2,
   LogOut,
   ChevronDown,
+  UserCog,
 } from "lucide-react";
 import { BRAND } from "@/config/brand";
 import type { SessionUser } from "@/lib/auth/session";
@@ -162,6 +163,14 @@ export function SiteHeaderClient({ user }: { user: SessionUser | null }) {
                         </Link>
                       );
                     })}
+                    <Link
+                      href="/conta"
+                      onClick={() => setMenuOpen(false)}
+                      className="flex items-center gap-2.5 rounded-md px-3 py-2 text-sm text-[#2D3748] hover:bg-ivory hover:text-oxford"
+                    >
+                      <UserCog className="h-4 w-4 text-gold-dark" />
+                      Minha Conta & Perfil
+                    </Link>
                   </div>
                   <div className="border-t border-border-warm pt-1.5">
                     <button
@@ -240,6 +249,13 @@ export function SiteHeaderClient({ user }: { user: SessionUser | null }) {
                     {ws.label}
                   </Link>
                 ))}
+                <Link
+                  href="/conta"
+                  onClick={() => setMobileOpen(false)}
+                  className="block rounded-md px-3 py-2 text-sm font-medium text-oxford hover:bg-ivory"
+                >
+                  Minha Conta & Perfil
+                </Link>
                 <button
                   type="button"
                   onClick={handleLogout}
