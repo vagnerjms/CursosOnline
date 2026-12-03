@@ -8,6 +8,7 @@ export type EmailEventType =
   | "CERTIFICATE_ISSUED"
   | "AFFILIATION_UPDATE"
   | "LESSON_QA"
+  | "PASSWORD_RESET"
   | "REFUND"
   | "WELCOME";
 

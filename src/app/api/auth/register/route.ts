@@ -6,6 +6,7 @@ import { hashPassword, setSessionCookie } from "@/lib/auth/session";
 import { slugify } from "@/lib/domain/constants";
 import { BRAND } from "@/config/brand";
 import { sendPlatformEmail } from "@/lib/providers/email";
+import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
 
 const registerSchema = z.object({
   name: z.string().min(3, "Informe seu nome completo."),
@@ -30,6 +31,23 @@ const registerSchema = z.object({
 
 export async function POST(req: Request) {
   try {
+    const ip = getClientIp(req);
+    const rl = checkRateLimit(`register:${ip}`, {
+      limit: 10,
+      windowMs: 15 * 60_000,
+    });
+    if (!rl.allowed) {
+      return NextResponse.json(
+        {
+          error: `Muitas tentativas de cadastro. Aguarde ${rl.retryAfterSeconds}s e tente novamente.`,
+        },
+        {
+          status: 429,
+          headers: { "Retry-After": String(rl.retryAfterSeconds) },
+        }
+      );
+    }
+
     const body = await req.json();
     const parsed = registerSchema.safeParse(body);
     if (!parsed.success) {

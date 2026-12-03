@@ -125,12 +125,20 @@ function LoginContent() {
             </div>
 
             <div>
-              <label
-                htmlFor="login-password"
-                className="block text-xs font-semibold uppercase tracking-wider text-oxford"
-              >
-                Senha
-              </label>
+              <div className="flex items-center justify-between">
+                <label
+                  htmlFor="login-password"
+                  className="block text-xs font-semibold uppercase tracking-wider text-oxford"
+                >
+                  Senha
+                </label>
+                <Link
+                  href="/esqueci-senha"
+                  className="text-xs font-medium text-gold-dark hover:underline"
+                >
+                  Esqueci minha senha
+                </Link>
+              </div>
               <input
                 id="login-password"
                 type="password"

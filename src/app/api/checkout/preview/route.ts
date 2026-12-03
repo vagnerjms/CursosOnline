@@ -4,9 +4,27 @@ import {
   calculateInstallmentOptions,
   evaluateCoupon,
 } from "@/lib/services/split";
+import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
 
 export async function POST(req: Request) {
   try {
+    const ip = getClientIp(req);
+    const rl = checkRateLimit(`checkout-preview:${ip}`, {
+      limit: 30,
+      windowMs: 5 * 60_000,
+    });
+    if (!rl.allowed) {
+      return NextResponse.json(
+        {
+          error: `Muitas consultas de cupom. Aguarde ${rl.retryAfterSeconds}s.`,
+        },
+        {
+          status: 429,
+          headers: { "Retry-After": String(rl.retryAfterSeconds) },
+        }
+      );
+    }
+
     const body = (await req.json()) as {
       courseId?: string;
       couponCode?: string;
