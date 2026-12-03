@@ -19,7 +19,6 @@ import {
 } from "@/lib/domain/constants";
 import { Badge } from "@/components/ui/Badge";
 import { StudentOrdersRefundButton } from "@/components/student/StudentOrdersRefundButton";
-import { BRAND } from "@/config/brand";
 
 export const metadata: Metadata = {
   title: "Área do Aluno",
@@ -301,7 +300,8 @@ export default async function AlunoDashboardPage() {
                           tone={
                             order.status === "PAID"
                               ? "emerald"
-                              : order.status === "REFUNDED"
+                              : order.status === "REFUNDED" ||
+                                order.status === "CHARGEBACK"
                               ? "rose"
                               : "amber"
                           }
@@ -312,10 +312,17 @@ export default async function AlunoDashboardPage() {
                       </td>
                       <td className="px-5 py-3 text-right">
                         <p className="font-semibold text-oxford">
-                          {formatBRL(order.netAmountCents)}
+                          {formatBRL(
+                            order.totalChargedCents && order.totalChargedCents > 0
+                              ? order.totalChargedCents
+                              : order.netAmountCents
+                          )}
                         </p>
                         {order.canRefund && (
-                          <StudentOrdersRefundButton orderId={order.id} />
+                          <StudentOrdersRefundButton
+                            orderId={order.id}
+                            refundWindowDays={settings.refundWindowDays}
+                          />
                         )}
                       </td>
                     </tr>

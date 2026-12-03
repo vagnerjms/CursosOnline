@@ -144,6 +144,7 @@ export default async function CheckoutPage({
         student={{ name: user.name, email: user.email }}
         initialInstallments={initialInstallments}
         validAffiliate={validRef}
+        refundWindowDays={settings.refundWindowDays}
       />
     </div>
   );

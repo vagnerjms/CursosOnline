@@ -48,6 +48,10 @@ function LoginContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const nextUrl = searchParams.get("next");
+  const safeNextUrl =
+    nextUrl && nextUrl.startsWith("/") && !nextUrl.startsWith("//")
+      ? nextUrl
+      : null;
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -69,7 +73,7 @@ function LoginContent() {
         setLoading(false);
         return;
       }
-      router.push(nextUrl || data.redirectTo || "/aluno");
+      router.push(safeNextUrl || data.redirectTo || "/aluno");
       router.refresh();
     } catch {
       setError("Erro de conexão ao tentar entrar.");
@@ -169,7 +173,11 @@ function LoginContent() {
           <div className="mt-6 border-t border-border-warm pt-5 text-sm text-[#5A6577]">
             Ainda não tem conta?{" "}
             <Link
-              href="/cadastro"
+              href={
+                safeNextUrl
+                  ? `/cadastro?next=${encodeURIComponent(safeNextUrl)}`
+                  : "/cadastro"
+              }
               className="font-semibold text-oxford underline decoration-gold underline-offset-4"
             >
               Cadastre-se como aluno, professor ou revendedor

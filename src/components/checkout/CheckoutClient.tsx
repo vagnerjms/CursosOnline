@@ -14,7 +14,6 @@ import {
   Copy,
 } from "lucide-react";
 import { formatBRL, type PaymentMethod } from "@/lib/domain/constants";
-import { BRAND } from "@/config/brand";
 
 interface InstallmentOption {
   installments: number;
@@ -38,6 +37,7 @@ interface CheckoutProps {
   student: { name: string; email: string };
   initialInstallments: InstallmentOption[];
   validAffiliate: { code: string; affiliateName: string } | null;
+  refundWindowDays: number;
 }
 
 interface CompletedOrder {
@@ -45,6 +45,8 @@ interface CompletedOrder {
   orderNumber: string;
   status: string;
   netAmountCents: number;
+  installmentInterestCents?: number;
+  totalChargedCents?: number;
   paymentMethod: string;
   installments: number;
   paymentPayloadJson: string | null;
@@ -55,11 +57,16 @@ interface CompletedOrder {
   }>;
 }
 
+const IS_DEMO_MODE =
+  process.env.NEXT_PUBLIC_DEMO_MODE === "true" ||
+  process.env.NODE_ENV !== "production";
+
 export function CheckoutClient({
   course,
   student,
   initialInstallments,
   validAffiliate,
+  refundWindowDays,
 }: CheckoutProps) {
   const router = useRouter();
   const [method, setMethod] = useState<PaymentMethod>("PIX");
@@ -185,10 +192,27 @@ export function CheckoutClient({
     setTimeout(() => setCopiedText(false), 2000);
   }
 
+  const activeInstallmentOpt =
+    method === "CREDIT_CARD"
+      ? installmentOptions.find((o) => o.installments === installments) ??
+        installmentOptions[0]
+      : null;
+  const totalToPayCents = activeInstallmentOpt
+    ? activeInstallmentOpt.totalCents
+    : netAmountCents;
+  const installmentInterestCents = Math.max(
+    totalToPayCents - netAmountCents,
+    0
+  );
+
   if (completedOrder) {
     const payload = completedOrder.paymentPayloadJson
       ? JSON.parse(completedOrder.paymentPayloadJson)
       : null;
+    const paidAmountCents =
+      completedOrder.totalChargedCents && completedOrder.totalChargedCents > 0
+        ? completedOrder.totalChargedCents
+        : completedOrder.netAmountCents;
 
     return (
       <div className="academic-card mx-auto max-w-3xl rounded-2xl p-8">
@@ -208,7 +232,7 @@ export function CheckoutClient({
             <p className="mt-1 text-sm text-[#5A6577]">
               Valor processado:{" "}
               <strong className="text-oxford">
-                {formatBRL(completedOrder.netAmountCents)}
+                {formatBRL(paidAmountCents)}
               </strong>{" "}
               ({completedOrder.paymentMethod === "CREDIT_CARD"
                 ? `Cartão em ${completedOrder.installments}x`
@@ -279,8 +303,10 @@ export function CheckoutClient({
           </div>
         )}
 
-        {/* Demonstrativo transparente do Split automático */}
-        {completedOrder.ledgerEntries && completedOrder.ledgerEntries.length > 0 && (
+        {/* Demonstrativo do Split (visível apenas em modo sandbox/demonstração) */}
+        {IS_DEMO_MODE &&
+          completedOrder.ledgerEntries &&
+          completedOrder.ledgerEntries.length > 0 && (
           <div className="mt-6 rounded-xl border border-border-warm bg-paper p-5">
             <p className="text-xs font-semibold uppercase tracking-wider text-gold-dark">
               Divisão Automática (Split) Registrada no Livro-Razão
@@ -480,7 +506,11 @@ export function CheckoutClient({
                 type="text"
                 value={couponInput}
                 onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
-                placeholder="Ex.: VERITAS15 ou ACADEMIA100"
+                placeholder={
+                  IS_DEMO_MODE
+                    ? "Ex.: VERITAS15 ou ACADEMIA100"
+                    : "Digite seu código promocional"
+                }
                 disabled={Boolean(appliedCoupon)}
                 className="w-full rounded-md border border-border-warm bg-ivory/60 py-2.5 pl-9 pr-3 text-sm uppercase text-oxford outline-none focus:border-oxford focus:bg-white disabled:opacity-60"
               />
@@ -527,14 +557,14 @@ export function CheckoutClient({
           className="flex w-full items-center justify-center gap-2 rounded-md bg-oxford px-6 py-3.5 text-sm font-semibold text-white hover:bg-navy disabled:opacity-60 transition-colors"
         >
           {submitting
-            ? "Processando pagamento e split..."
-            : `Confirmar matrícula · ${formatBRL(netAmountCents)}`}
+            ? "Processando pagamento..."
+            : `Confirmar matrícula · ${formatBRL(totalToPayCents)}`}
           <ArrowRight className="h-4 w-4" />
         </button>
 
         <p className="flex items-center justify-center gap-1.5 text-xs text-[#5A6577]">
           <ShieldCheck className="h-4 w-4 text-gold-dark" />
-          Garantia incondicional de {BRAND.defaultRefundDays} dias · Ambiente
+          Garantia incondicional de {refundWindowDays} dias · Ambiente
           em conformidade com a LGPD
         </p>
       </form>
@@ -574,17 +604,22 @@ export function CheckoutClient({
                 <span>- {formatBRL(discountCents)}</span>
               </div>
             )}
+            {installmentInterestCents > 0 && (
+              <div className="flex justify-between text-[#5A6577]">
+                <span>Acréscimo de parcelamento ({installments}x)</span>
+                <span>+ {formatBRL(installmentInterestCents)}</span>
+              </div>
+            )}
             <div className="flex justify-between border-t border-border-warm pt-3 text-base font-semibold text-oxford">
               <span>Total a pagar</span>
-              <span>{formatBRL(netAmountCents)}</span>
+              <span>{formatBRL(totalToPayCents)}</span>
             </div>
           </div>
 
           {validAffiliate && (
             <div className="mt-5 rounded-lg border border-[#E3CFA9] bg-gold-soft p-3.5 text-xs text-[#7A5B22]">
-              Indicação rastreada: <strong>{validAffiliate.affiliateName}</strong>{" "}
-              (<code className="font-mono">{validAffiliate.code}</code>). A
-              comissão será creditada automaticamente no split.
+              Indicação oficial de <strong>{validAffiliate.affiliateName}</strong>{" "}
+              (<code className="font-mono">{validAffiliate.code}</code>).
             </div>
           )}
 
@@ -598,3 +633,4 @@ export function CheckoutClient({
     </div>
   );
 }
+              

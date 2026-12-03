@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { prisma } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth/session";
+import { getPlatformSettings } from "@/lib/services/order";
 import { BRAND } from "@/config/brand";
 import { formatBRL, formatDateBR, isEnrollmentAccessible } from "@/lib/domain/constants";
 import { Badge } from "@/components/ui/Badge";
@@ -50,7 +51,7 @@ export default async function CourseSalesPage({
   const { slug } = await params;
   const { ref } = await searchParams;
 
-  const [course, sessionUser] = await Promise.all([
+  const [course, sessionUser, settings] = await Promise.all([
     prisma.course.findUnique({
       where: { slug },
       include: {
@@ -86,7 +87,11 @@ export default async function CourseSalesPage({
       },
     }),
     getSessionUser(),
+    getPlatformSettings(),
   ]);
+  const showDemoCouponHint =
+    process.env.NEXT_PUBLIC_DEMO_MODE === "true" ||
+    process.env.NODE_ENV !== "production";
 
   if (!course || course.status !== "PUBLISHED") {
     notFound();
@@ -264,11 +269,11 @@ export default async function CourseSalesPage({
         {validRefCode && validAffiliateName && (
           <div className="mb-8 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E3CFA9] bg-gold-soft px-4 py-3 text-xs text-[#7A5B22]">
             <span>
-              Indicação rastreada pelo revendedor autorizado{" "}
+              Indicação oficial do parceiro autorizado{" "}
               <strong>{validAffiliateName}</strong> (código{" "}
               <code className="font-mono font-semibold">{validRefCode}</code>).
             </span>
-            <span>Comissão vinculada automaticamente no checkout.</span>
+            <span>Benefício de atendimento parceiro ativo.</span>
           </div>
         )}
 
@@ -526,10 +531,16 @@ export default async function CourseSalesPage({
               </div>
 
               <p className="mt-3 text-center text-xs text-[#5A6577]">
-                Aceita Pix, Cartão de Crédito e Boleto · Cupom{" "}
-                <code className="rounded bg-stone-warm px-1.5 py-0.5 font-semibold text-oxford">
-                  VERITAS15
-                </code>
+                Aceita Pix, Cartão de Crédito e Boleto
+                {showDemoCouponHint && (
+                  <>
+                    {" "}
+                    · Cupom{" "}
+                    <code className="rounded bg-stone-warm px-1.5 py-0.5 font-semibold text-oxford">
+                      VERITAS15
+                    </code>
+                  </>
+                )}
               </p>
 
               <ul className="mt-6 space-y-3 border-t border-border-warm pt-5 text-xs text-[#2D3748]">
@@ -555,7 +566,7 @@ export default async function CourseSalesPage({
                 <li className="flex items-start gap-2.5">
                   <RotateCcw className="mt-0.5 h-4 w-4 shrink-0 text-gold-dark" />
                   <span>
-                    Garantia integral de {BRAND.defaultRefundDays} dias conforme{" "}
+                    Garantia integral de {settings.refundWindowDays} dias conforme{" "}
                     <Link href="/reembolso" className="underline">
                       Política de Reembolso
                     </Link>

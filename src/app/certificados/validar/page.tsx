@@ -68,15 +68,18 @@ export default async function ValidateCertificatePage({
         </button>
       </form>
 
-      <p className="mt-3 text-center text-xs text-[#5A6577]">
-        Exemplo válido de demonstração:{" "}
-        <Link
-          href="/certificados/validar?codigo=VER-2026-DIR001"
-          className="font-mono font-semibold text-oxford underline decoration-gold underline-offset-4"
-        >
-          VER-2026-DIR001
-        </Link>
-      </p>
+      {(process.env.NEXT_PUBLIC_DEMO_MODE === "true" ||
+        process.env.NODE_ENV !== "production") && (
+        <p className="mt-3 text-center text-xs text-[#5A6577]">
+          Exemplo válido de demonstração:{" "}
+          <Link
+            href="/certificados/validar?codigo=VER-2026-DIR001"
+            className="font-mono font-semibold text-oxford underline decoration-gold underline-offset-4"
+          >
+            VER-2026-DIR001
+          </Link>
+        </p>
+      )}
 
       {/* Resultado */}
       {rawCode && certificate && (

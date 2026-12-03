@@ -37,6 +37,11 @@ const PROFILE_OPTIONS: Array<{
 function RegisterContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const nextUrl = searchParams.get("next");
+  const safeNextUrl =
+    nextUrl && nextUrl.startsWith("/") && !nextUrl.startsWith("//")
+      ? nextUrl
+      : null;
   const initialParam = searchParams.get("perfil")?.toUpperCase();
   const initialProfile: ProfileType =
     initialParam === "INSTRUCTOR" || initialParam === "AFFILIATE"
@@ -92,7 +97,7 @@ function RegisterContent() {
         setLoading(false);
         return;
       }
-      router.push(data.redirectTo || "/aluno");
+      router.push(safeNextUrl || data.redirectTo || "/aluno");
       router.refresh();
     } catch {
       setError("Erro de comunicação ao criar conta.");
@@ -410,7 +415,14 @@ function RegisterContent() {
         <div className="flex flex-col items-center justify-between gap-4 sm:flex-row">
           <p className="text-sm text-[#5A6577]">
             Já possui cadastro?{" "}
-            <Link href="/entrar" className="font-semibold text-oxford underline">
+            <Link
+              href={
+                safeNextUrl
+                  ? `/entrar?next=${encodeURIComponent(safeNextUrl)}`
+                  : "/entrar"
+              }
+              className="font-semibold text-oxford underline"
+            >
               Entrar agora
             </Link>
           </p>
