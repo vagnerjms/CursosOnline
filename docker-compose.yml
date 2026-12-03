@@ -33,7 +33,7 @@ services:
       db:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-veritas}:${POSTGRES_PASSWORD:-veritas_dev_password}@db:5432/${POSTGRES_DB:-veritas_cursos}?schema=public
+      DATABASE_URL: postgresql://${POSTGRES_USER:-veritas}:${POSTGRES_PASSWORD:-veritas_dev_password}@db:5432/${POSTGRES_DB:-veritas_cursos}?schema=public&connection_limit=20&pool_timeout=20
       AUTH_SECRET: ${AUTH_SECRET:-veritas-dev-jwt-secret-change-in-production-32chars}
       VIDEO_SIGNING_SECRET: ${VIDEO_SIGNING_SECRET:-veritas-video-hmac-secret-change-in-production}
       NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-http://localhost:3000}

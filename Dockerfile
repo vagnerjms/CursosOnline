@@ -7,8 +7,11 @@ WORKDIR /app
 RUN apk add --no-cache libc6-compat openssl
 
 COPY package.json package-lock.json ./
+RUN --mount=type=cache,target=/root/.npm \
+    npm ci --prefer-offline --no-audit --fetch-retries=5 --fetch-retry-mintimeout=15000 --fetch-retry-maxtimeout=60000
+
 COPY prisma ./prisma
-RUN npm ci && npx prisma generate
+RUN npx prisma generate
 
 # Stage auxiliar: CLI isolada do Prisma (com todas as dependências transitivas)
 FROM mirror.gcr.io/library/node:22-alpine AS prisma-cli
