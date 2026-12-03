@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -16,6 +16,8 @@ import {
   Star,
   Volume2,
   Maximize2,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 
@@ -86,28 +88,39 @@ export function ClassroomClient({
   initialRating,
 }: ClassroomProps) {
   const router = useRouter();
-  const firstLesson = modules.find((m) => m.lessons.length > 0)?.lessons[0] ?? null;
-  const firstLessonModule = modules.find((m) => m.lessons.length > 0) ?? null;
-  const firstQuizModule = modules.find((m) => m.quiz !== null) ?? null;
+  const playerContainerRef = useRef<HTMLDivElement>(null);
 
-  const [activeView, setActiveView] = useState<
+  type TimelineItem =
     | { type: "LESSON"; lesson: ClassroomLesson; moduleTitle: string }
-    | { type: "QUIZ"; quiz: ClassroomQuiz; moduleTitle: string }
-    | null
-  >(
-    firstLesson && firstLessonModule
-      ? {
-          type: "LESSON",
-          lesson: firstLesson,
-          moduleTitle: firstLessonModule.title,
-        }
-      : firstQuizModule?.quiz
-      ? {
-          type: "QUIZ",
-          quiz: firstQuizModule.quiz,
-          moduleTitle: firstQuizModule.title,
-        }
-      : null
+    | { type: "QUIZ"; quiz: ClassroomQuiz; moduleTitle: string };
+
+  const timelineItems = useMemo<TimelineItem[]>(() => {
+    const items: TimelineItem[] = [];
+    for (const mod of modules) {
+      for (const lesson of mod.lessons) {
+        items.push({ type: "LESSON", lesson, moduleTitle: mod.title });
+      }
+      if (mod.quiz) {
+        items.push({ type: "QUIZ", quiz: mod.quiz, moduleTitle: mod.title });
+      }
+    }
+    return items;
+  }, [modules]);
+
+  const totalLessons = useMemo(
+    () => modules.reduce((sum, m) => sum + m.lessons.length, 0),
+    [modules]
+  );
+  const requiredQuizzes = useMemo(
+    () =>
+      modules
+        .map((m) => m.quiz)
+        .filter((q): q is ClassroomQuiz => Boolean(q && q.required)),
+    [modules]
+  );
+
+  const [activeView, setActiveView] = useState<TimelineItem | null>(
+    timelineItems[0] ?? null
   );
 
   const [completedIds, setCompletedIds] = useState<string[]>(
@@ -357,6 +370,47 @@ export function ClassroomClient({
     }
   }
 
+  function selectTimelineItem(item: TimelineItem) {
+    setQuizResult(null);
+    setPlaying(false);
+    setElapsedSec(0);
+    if (item.type === "LESSON") {
+      setStreamVerified(false);
+    } else {
+      setQuizAnswers({});
+    }
+    setActiveView(item);
+  }
+
+  function toggleFullscreen() {
+    if (typeof document === "undefined") return;
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    } else {
+      playerContainerRef.current?.requestFullscreen?.().catch(() => {});
+    }
+  }
+
+  const currentTimelineIndex = useMemo(() => {
+    if (!activeView) return -1;
+    return timelineItems.findIndex((item) =>
+      activeView.type === "LESSON"
+        ? item.type === "LESSON" && item.lesson.id === activeView.lesson.id
+        : item.type === "QUIZ" && item.quiz.id === activeView.quiz.id
+    );
+  }, [activeView, timelineItems]);
+
+  const prevItem =
+    currentTimelineIndex > 0 ? timelineItems[currentTimelineIndex - 1] : null;
+  const nextItem =
+    currentTimelineIndex >= 0 && currentTimelineIndex < timelineItems.length - 1
+      ? timelineItems[currentTimelineIndex + 1]
+      : null;
+
+  const passedRequiredQuizzesCount = requiredQuizzes.filter(
+    (q) => (bestQuizScores[q.id] ?? -1) >= q.passingScore
+  ).length;
+
   function formatTime(seconds: number) {
     const mins = Math.floor(seconds / 60);
     const secs = Math.floor(seconds % 60);
@@ -421,6 +475,7 @@ export function ClassroomClient({
             <>
               {/* Player Protegido Anti-Download */}
               <div
+                ref={playerContainerRef}
                 onContextMenu={(e) => e.preventDefault()}
                 className="relative overflow-hidden rounded-xl border border-[#1D3252] bg-[#0B1628] text-white shadow-xl select-none"
               >
@@ -525,7 +580,15 @@ export function ClassroomClient({
                           {speed}x
                         </button>
                         <Volume2 className="h-4 w-4 text-white/70" />
-                        <Maximize2 className="h-3.5 w-3.5 text-white/70" />
+                        <button
+                          type="button"
+                          onClick={toggleFullscreen}
+                          aria-label="Alternar tela cheia"
+                          title="Alternar tela cheia"
+                          className="rounded p-1 text-white/70 hover:bg-white/10 hover:text-white"
+                        >
+                          <Maximize2 className="h-3.5 w-3.5" />
+                        </button>
                       </div>
                     </div>
                   </div>
@@ -791,6 +854,44 @@ export function ClassroomClient({
             </div>
           )}
 
+          {/* Navegação contínua Anterior / Próximo */}
+          {activeView && (prevItem || nextItem) && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border-warm bg-paper px-5 py-3.5">
+              {prevItem ? (
+                <button
+                  type="button"
+                  onClick={() => selectTimelineItem(prevItem)}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-oxford hover:text-gold-dark"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                  Anterior:{" "}
+                  <span className="max-w-[200px] truncate font-normal text-[#5A6577]">
+                    {prevItem.type === "LESSON"
+                      ? prevItem.lesson.title
+                      : prevItem.quiz.title}
+                  </span>
+                </button>
+              ) : (
+                <span />
+              )}
+              {nextItem && (
+                <button
+                  type="button"
+                  onClick={() => selectTimelineItem(nextItem)}
+                  className="inline-flex items-center gap-1.5 rounded-md bg-oxford px-4 py-2 text-xs font-semibold text-white hover:bg-navy"
+                >
+                  Próximo:{" "}
+                  <span className="max-w-[200px] truncate font-normal text-[#E5D3AD]">
+                    {nextItem.type === "LESSON"
+                      ? nextItem.lesson.title
+                      : nextItem.quiz.title}
+                  </span>
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+          )}
+
           {/* Avaliar o curso */}
           <form
             onSubmit={submitRating}
@@ -848,8 +949,57 @@ export function ClassroomClient({
           </form>
         </div>
 
-        {/* Coluna Direita: Roteiro de Módulos, Aulas e Quizzes */}
+        {/* Coluna Direita: Checklist do Certificado + Roteiro de Módulos */}
         <aside className="space-y-4 lg:col-span-4">
+          <div className="academic-card rounded-xl p-4 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <p className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-gold-dark">
+                <Award className="h-4 w-4" />
+                Critérios do Certificado
+              </p>
+              {certificateCode && <Badge tone="emerald">Emitido</Badge>}
+            </div>
+            <ul className="space-y-1.5 text-xs text-[#2D3748]">
+              <li className="flex items-center justify-between">
+                <span className="inline-flex items-center gap-1.5">
+                  {completedIds.length >= totalLessons && totalLessons > 0 ? (
+                    <CheckCircle2 className="h-3.5 w-3.5 text-[#166534]" />
+                  ) : (
+                    <Circle className="h-3.5 w-3.5 text-[#94A3B8]" />
+                  )}
+                  Aulas concluídas
+                </span>
+                <strong className="text-oxford">
+                  {completedIds.length}/{totalLessons}
+                </strong>
+              </li>
+              {requiredQuizzes.length > 0 && (
+                <li className="flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1.5">
+                    {passedRequiredQuizzesCount >= requiredQuizzes.length ? (
+                      <CheckCircle2 className="h-3.5 w-3.5 text-[#166534]" />
+                    ) : (
+                      <Circle className="h-3.5 w-3.5 text-[#94A3B8]" />
+                    )}
+                    Avaliações aprovadas (≥ {course.minQuizScore}%)
+                  </span>
+                  <strong className="text-oxford">
+                    {passedRequiredQuizzesCount}/{requiredQuizzes.length}
+                  </strong>
+                </li>
+              )}
+            </ul>
+            {certificateCode && (
+              <Link
+                href={`/certificados/${certificateCode}`}
+                className="mt-1 flex w-full items-center justify-center gap-1.5 rounded-md bg-[#166534] px-3 py-2 text-xs font-semibold text-white hover:bg-[#14532D]"
+              >
+                <Award className="h-3.5 w-3.5" />
+                Abrir meu certificado
+              </Link>
+            )}
+          </div>
+
           {modules.map((mod) => (
             <div
               key={mod.id}

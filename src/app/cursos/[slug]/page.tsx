@@ -21,6 +21,7 @@ import { BRAND } from "@/config/brand";
 import { formatBRL, formatDateBR, isEnrollmentAccessible } from "@/lib/domain/constants";
 import { Badge } from "@/components/ui/Badge";
 import { AffiliateRefTracker } from "@/components/catalog/AffiliateRefTracker";
+import { FreePreviewButton } from "@/components/catalog/FreePreviewModal";
 
 export const dynamic = "force-dynamic";
 
@@ -358,9 +359,23 @@ export default async function CourseSalesPage({
                               <Lock className="mt-0.5 h-4 w-4 shrink-0 text-[#94A3B8]" />
                             )}
                             <div>
-                              <p className="font-medium text-oxford">
-                                {lesson.title}
-                              </p>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <p className="font-medium text-oxford">
+                                  {lesson.title}
+                                </p>
+                                {lesson.isFreePreview && (
+                                  <FreePreviewButton
+                                    lessonTitle={lesson.title}
+                                    moduleTitle={mod.title}
+                                    summary={lesson.summary}
+                                    contentMarkdown={lesson.contentMarkdown}
+                                    durationMinutes={lesson.durationMinutes}
+                                    checkoutHref={checkoutHref}
+                                    isEnrolled={isEnrolled}
+                                    courseSlug={course.slug}
+                                  />
+                                )}
+                              </div>
                               {lesson.summary && (
                                 <p className="mt-0.5 text-xs text-[#5A6577]">
                                   {lesson.summary}
